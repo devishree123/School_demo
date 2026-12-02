@@ -1,0 +1,1384 @@
+﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+
+import '../data/mock_data.dart';
+import '../services/auth_service.dart';
+import '../theme.dart';
+import '../widgets/motion.dart';
+import 'activity_screen.dart';
+
+const _pad = EdgeInsets.fromLTRB(16, 12, 16, 24);
+
+// Same box colours as the parent app
+const _pink = Color(0xFFBAE6FD);
+const _pinkSelected = Color(0xFF7DD3FC);
+const _pinkEdge = Color(0xFF7DD3FC);
+
+class _Section {
+  const _Section(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+const _sections = <_Section>[
+  _Section('Home', Icons.home_rounded),
+  _Section('Students', Icons.school_rounded),
+  _Section('People & logins', Icons.manage_accounts_rounded),
+  _Section('Staff', Icons.groups_rounded),
+  _Section('Staff attendance', Icons.how_to_reg_rounded),
+  _Section('Leave approvals', Icons.event_busy_rounded),
+  _Section('Payroll', Icons.payments_rounded),
+  _Section('Reviews', Icons.star_rounded),
+  _Section('Activity', Icons.timeline_rounded),
+];
+
+// ----- Sample staff data -----
+const staffList = [
+  ['Ms. Anita', 'English', 'Teacher'],
+  ['Mr. Kumar', 'Science', 'Teacher'],
+  ['Mr. Ravi', 'Maths', 'Teacher'],
+  ['Front office', 'Admin', 'Staff'],
+];
+
+final Map<String, bool> staffPresentToday = {
+  'Ms. Anita': true,
+  'Mr. Kumar': true,
+  'Mr. Ravi': false,
+  'Front office': true,
+};
+
+const monthlyPayroll = [
+  ['Ms. Anita', '48,000'],
+  ['Mr. Kumar', '52,000'],
+  ['Mr. Ravi', '50,000'],
+  ['Front office', '28,000'],
+];
+
+class AdminHome extends StatefulWidget {
+  const AdminHome({super.key});
+
+  @override
+  State<AdminHome> createState() => _AdminHomeState();
+}
+
+class _AdminHomeState extends State<AdminHome> {
+  int _tab = 0;
+
+  void _go(int i) => setState(() => _tab = i);
+
+  Widget _page() {
+    switch (_tab) {
+      case 0:
+        return const _AdminDashboard();
+      case 1:
+        return const _StudentsPage();
+      case 2:
+        return const _PeoplePage();
+      case 3:
+        return const _StaffPage();
+      case 4:
+        return const _StaffAttendancePage();
+      case 5:
+        return const _LeavePage();
+      case 6:
+        return const _PayrollPage();
+      case 7:
+        return const _ReviewsPage();
+      default:
+        return ActivityFeed(schoolId: AuthService.profile?.schoolId);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 800;
+    final pending = leaveRequests.where((l) => l.status == 'Pending').length +
+        reviews.where((r) => r.targetType != 'Student' && !r.approved).length;
+
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      drawer: wide
+          ? null
+          : Drawer(
+              child: SafeArea(
+                child: _SideList(
+                  selected: _tab,
+                  onSelect: (i) {
+                    Navigator.pop(context);
+                    _go(i);
+                  },
+                ),
+              ),
+            ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Builder(
+              builder: (ctx) => _TopBar(
+                badgeCount: pending,
+                onBell: () => _go(5),
+                onMenu: wide ? null : () => Scaffold.of(ctx).openDrawer(),
+              ),
+            ),
+            Expanded(
+              child: Row(
+                children: [
+                  if (wide)
+                    SizedBox(
+                      width: 230,
+                      child: _SideList(selected: _tab, onSelect: _go),
+                    ),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(
+                          position: Tween(begin: const Offset(0, 0.03), end: Offset.zero).animate(anim),
+                          child: child,
+                        ),
+                      ),
+                      child: KeyedSubtree(
+                        key: ValueKey(_tab),
+                        child: _page(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------ shared pieces
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.badgeCount, required this.onBell, this.onMenu});
+  final int badgeCount;
+  final VoidCallback onBell;
+  final VoidCallback? onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 12, 8),
+      child: Row(
+        children: [
+          if (onMenu != null)
+            IconButton(onPressed: onMenu, icon: const Icon(Icons.menu_rounded, color: AppColors.navy)),
+          const SizedBox(width: 4),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [AppColors.teal, AppColors.navy2]),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [BoxShadow(color: AppColors.teal.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
+            ),
+            child: const Icon(Icons.school, color: Colors.white),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('School Platform', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                Text('SCHOOL ADMIN', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: AppColors.teal)),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onBell,
+            icon: Badge(
+              label: Text('$badgeCount'),
+              isLabelVisible: badgeCount > 0,
+              child: const Icon(Icons.notifications_none_rounded, color: AppColors.navy),
+            ),
+          ),
+          const CircleAvatar(
+            radius: 20,
+            backgroundColor: AppColors.navy2,
+            child: Text('SA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The sections as a vertical list, one per row.
+class _SideList extends StatelessWidget {
+  const _SideList({required this.selected, required this.onSelect});
+  final int selected;
+  final void Function(int) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      itemCount: _sections.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, i) {
+        final s = _sections[i];
+        final on = i == selected;
+        return Material(
+          color: on ? _pinkSelected : _pink,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onSelect(i),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(s.icon, size: 18, color: AppColors.navy),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      s.label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                        color: AppColors.navy,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Light blue box used across the admin app. Each box rises into place.
+class _Card extends StatelessWidget {
+  const _Card({required this.child, this.padding = const EdgeInsets.all(16), this.delayMs = 0});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final int delayMs;
+
+  @override
+  Widget build(BuildContext context) {
+    return RiseIn(
+      delayMs: delayMs,
+      child: Container(
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: _pink,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _pinkEdge),
+          boxShadow: [BoxShadow(color: AppColors.navy.withValues(alpha: 0.06), blurRadius: 14, offset: const Offset(0, 5))],
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.text, {this.sub});
+  final String text;
+  final String? sub;
+
+  @override
+  Widget build(BuildContext context) {
+    return RiseIn(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(text, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.navy)),
+            if (sub != null) Text(sub!, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Coloured pill for a status word.
+class _Pill extends StatelessWidget {
+  const _Pill(this.text, this.color);
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
+      child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color)),
+    );
+  }
+}
+
+Color _leaveColor(String status) => switch (status) {
+      'Approved' => const Color(0xFF16A34A),
+      'Rejected' => const Color(0xFFDC2626),
+      _ => const Color(0xFFF59E0B),
+    };
+
+// ------------------------------------------------------------ HOME
+
+class _AdminDashboard extends StatelessWidget {
+  const _AdminDashboard();
+
+  static const _statStyle = TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy);
+
+  @override
+  Widget build(BuildContext context) {
+    final present = staffPresentToday.values.where((v) => v).length;
+    final leavePending = leaveRequests.where((l) => l.status == 'Pending').length;
+    final reviewsWaiting = reviews.where((r) => r.targetType != 'Student' && !r.approved).length;
+    final payroll = monthlyPayroll.fold<int>(0, (a, p) => a + int.parse(p[1].replaceAll(',', '')));
+
+    return ListView(
+      padding: _pad,
+      children: [
+        RiseIn(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [AppColors.teal, AppColors.navy2], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                boxShadow: [BoxShadow(color: AppColors.navy2.withValues(alpha: 0.30), blurRadius: 20, offset: const Offset(0, 10))],
+              ),
+              child: const Row(
+                children: [
+                  CircleAvatar(
+                    radius: 30,
+                    backgroundColor: AppColors.gold,
+                    child: Text('SA', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                  ),
+                  SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Welcome,', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                        Text('School admin', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                        SizedBox(height: 2),
+                        Text('Staff, leave, payroll and reviews', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: MediaQuery.sizeOf(context).width >= 800 ? 4 : 2,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 2.0,
+          children: [
+            _stat(Icons.school_rounded, const Color(0xFF2563EB),
+                const _LiveStudentCount(), 'Students studying', 0),
+            _stat(Icons.groups_rounded, const Color(0xFF0891B2),
+                CountUp(value: present.toDouble(), format: (v) => '${v.round()}/${staffPresentToday.length}', style: _statStyle), 'Staff present today', 0),
+            _stat(Icons.event_busy_rounded, const Color(0xFFF59E0B),
+                CountUp(value: leavePending.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Leave requests pending', 80),
+            _stat(Icons.payments_rounded, const Color(0xFF16A34A),
+                CountUp(value: payroll.toDouble(), format: (v) => 'â‚¹${v.round()}', style: _statStyle), 'Payroll this month', 160),
+            _stat(Icons.star_rounded, const Color(0xFF7C3AED),
+                CountUp(value: reviewsWaiting.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Reviews to check', 240),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _stat(IconData icon, Color color, Widget value, String label, int delay) => _Card(
+        delayMs: delay,
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(12)),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  value,
+                  Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+// ------------------------------------------------------------ STUDENTS
+
+/// Students of the signed-in school, live from the database.
+Stream<QuerySnapshot<Map<String, dynamic>>> _studentStream() =>
+    AuthService.members(AuthService.profile!.schoolId!).where('role', isEqualTo: Roles.student).snapshots();
+
+class _LiveStudentCount extends StatelessWidget {
+  const _LiveStudentCount();
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _studentStream(),
+      builder: (context, snap) {
+        final n = snap.data?.docs.length ?? 0;
+        return CountUp(value: n.toDouble(), format: (v) => '${v.round()}', style: _AdminDashboard._statStyle);
+      },
+    );
+  }
+}
+
+class _StudentsPage extends StatelessWidget {
+  const _StudentsPage();
+
+  int _classNo(String c) => int.tryParse(c.replaceAll(RegExp('[^0-9]'), '')) ?? 999;
+
+  @override
+  Widget build(BuildContext context) {
+    const head = TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy);
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _studentStream(),
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return ListView(padding: _pad, children: [Text(AuthService.friendly(snap.error!))]);
+        }
+        final docs = snap.data?.docs ?? [];
+        // count students per class and section
+        final counts = <String, Map<String, int>>{};
+        for (final d in docs) {
+          final m = d.data();
+          final rawClass = ((m['className'] ?? '') as String).trim();
+          final rawSec = ((m['section'] ?? '') as String).trim();
+          final c = rawClass.isEmpty ? 'No class' : rawClass;
+          final sec = rawSec.isEmpty ? '-' : rawSec.toUpperCase();
+          final bySection = counts.putIfAbsent(c, () => <String, int>{});
+          bySection[sec] = (bySection[sec] ?? 0) + 1;
+        }
+        final classes = counts.keys.toList()..sort((x, y) => _classNo(x).compareTo(_classNo(y)));
+
+        return ListView(
+          padding: _pad,
+          children: [
+            const _Title('Students', sub: 'How many students study in each class and section'),
+            _Card(
+              child: Row(
+                children: [
+                  const Icon(Icons.school_rounded, color: AppColors.navy),
+                  const SizedBox(width: 12),
+                  const Expanded(child: Text('Total students', style: head)),
+                  Text('${docs.length}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (docs.isEmpty)
+              const _Card(child: Text('No students added yet. Add them in "People & logins".'))
+            else
+              _Card(
+                padding: const EdgeInsets.all(4),
+                child: Table(
+                  columnWidths: const {0: FlexColumnWidth(2)},
+                  children: [
+                    const TableRow(children: [
+                      Padding(padding: EdgeInsets.all(12), child: Text('Class', style: head)),
+                      Padding(padding: EdgeInsets.all(12), child: Text('Section', style: head, textAlign: TextAlign.center)),
+                      Padding(padding: EdgeInsets.all(12), child: Text('Students', style: head, textAlign: TextAlign.center)),
+                    ]),
+                    for (final c in classes)
+                      for (final sec in (counts[c]!.keys.toList()..sort()))
+                        TableRow(children: [
+                          Padding(padding: const EdgeInsets.all(12), child: Text(c, style: const TextStyle(color: AppColors.navy))),
+                          Padding(padding: const EdgeInsets.all(12), child: Text(sec, textAlign: TextAlign.center)),
+                          Padding(padding: const EdgeInsets.all(12), child: Text('${counts[c]![sec]}', style: head, textAlign: TextAlign.center)),
+                        ]),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ------------------------------------------------------------ PEOPLE & LOGINS
+
+class _PeoplePage extends StatefulWidget {
+  const _PeoplePage();
+
+  @override
+  State<_PeoplePage> createState() => _PeoplePageState();
+}
+
+class _PeoplePageState extends State<_PeoplePage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+
+  /// The folder that is open (student, teacher or parent); null shows the three folders.
+  String? _open;
+
+  static const _folders = <(String role, String title, IconData icon)>[
+    (Roles.student, 'Students App', Icons.school_rounded),
+    (Roles.teacher, 'Teachers App', Icons.co_present_rounded),
+    (Roles.parent, 'Parents App', Icons.family_restroom_rounded),
+  ];
+
+  /// Creates 5 sample students with logins, then shows their sign-in details.
+  Future<void> _addSamples() async {
+    const samples = [
+      ['Aarav Sharma', '101', '1111'],
+      ['Riya Patel', '102', '2222'],
+      ['Rohan Mehta', '103', '3333'],
+      ['Ananya Iyer', '104', '4444'],
+      ['Karthik Reddy', '105', '5555'],
+    ];
+    final lines = <String>[];
+    for (final s in samples) {
+      try {
+        final email = AuthService.studentEmail(s[0], s[1]);
+        final uid = await AuthService.createLogin(email, AuthService.studentPassword(s[2]));
+        final data = <String, dynamic>{
+          'role': Roles.student,
+          'schoolId': _schoolId,
+          'name': s[0],
+          'email': email,
+          'hasLogin': true,
+          'rollNo': s[1],
+          'className': 'Class 8',
+          'section': 'B',
+        };
+        final batch = AuthService.db.batch();
+        batch.set(AuthService.db.collection('users').doc(uid), data);
+        batch.set(AuthService.members(_schoolId).doc(uid), {...data, 'createdAt': FieldValue.serverTimestamp()});
+        await batch.commit();
+        lines.add('${s[0]}  Â·  Roll ${s[1]}  Â·  PIN ${s[2]}');
+      } catch (e) {
+        lines.add('${s[0]}: ${AuthService.friendly(e)}');
+      }
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sample students'),
+        content: SelectableText('Sign in on Student login with Full name, Roll number and PIN:\n\n${lines.join('\n')}'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
+  }
+
+  /// Edit a person's details. A student's name and roll number are part of their login, so they stay fixed.
+  Future<void> _edit(Map<String, dynamic> m) async {
+    final isStudent = m['role'] == Roles.student;
+    final hasLogin = m['hasLogin'] == true;
+    final name = TextEditingController(text: '${m['name'] ?? ''}');
+    final className = TextEditingController(text: '${m['className'] ?? ''}');
+    final section = TextEditingController(text: '${m['section'] ?? ''}');
+    String? error;
+    bool busy = false;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Edit ${m['name']}'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isStudent && hasLogin)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: _pink, borderRadius: BorderRadius.circular(12)),
+                    child: SelectableText(
+                      'Student login\nFull name: ${m['name']}\nRoll number: ${m['rollNo'] ?? ''}\nPIN: set by you when added (kept secret)',
+                      style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w600, height: 1.5),
+                    ),
+                  ),
+                TextField(
+                  controller: name,
+                  enabled: !(isStudent && hasLogin),
+                  decoration: InputDecoration(
+                      labelText: 'Full name', helperText: isStudent && hasLogin ? 'Fixed: the student signs in with this name' : null),
+                ),
+                if (isStudent) ...[
+                  TextField(controller: className, decoration: const InputDecoration(labelText: 'Class (for example Class 8)')),
+                  TextField(controller: section, decoration: const InputDecoration(labelText: 'Section (for example B)')),
+                ],
+                if (error != null)
+                  Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: AppColors.danger))),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (name.text.trim().isEmpty) {
+                        setD(() => error = 'Fill the name.');
+                        return;
+                      }
+                      setD(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        final changes = <String, dynamic>{
+                          'name': name.text.trim(),
+                          if (isStudent) 'className': className.text.trim(),
+                          if (isStudent) 'section': section.text.trim().toUpperCase(),
+                        };
+                        final batch = AuthService.db.batch();
+                        batch.update(AuthService.members(_schoolId).doc('${m['_id']}'), changes);
+                        if (hasLogin) batch.update(AuthService.db.collection('users').doc('${m['_id']}'), changes);
+                        await batch.commit();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } catch (e) {
+                        setD(() {
+                          busy = false;
+                          error = AuthService.friendly(e);
+                        });
+                      }
+                    },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Removes the person and blocks their sign-in.
+  Future<void> _delete(Map<String, dynamic> m) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${m['name']}?'),
+        content: const Text('They are removed from the school and can no longer sign in. This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final batch = AuthService.db.batch();
+      batch.delete(AuthService.members(_schoolId).doc('${m['_id']}'));
+      if (m['hasLogin'] == true) batch.delete(AuthService.db.collection('users').doc('${m['_id']}'));
+      await batch.commit();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AuthService.friendly(e))));
+    }
+  }
+
+  /// Gives an existing student (added with a name only) a Login ID and password.
+  Future<void> _giveLogin(Map<String, dynamic> m) async {
+    final roll = TextEditingController(text: '${m['rollNo'] ?? ''}');
+    final pin = TextEditingController();
+    String? error;
+    bool busy = false;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Create login for ${m['name']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: roll, decoration: const InputDecoration(labelText: 'Roll number')),
+              TextField(
+                controller: pin,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Student PIN (4 to 8 digits, kept secret)'),
+              ),
+              if (error != null)
+                Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: AppColors.danger))),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (roll.text.trim().isEmpty || !RegExp(r'^\d{4,8}$').hasMatch(pin.text.trim())) {
+                        setD(() => error = 'Enter the roll number and a PIN of 4 to 8 digits.');
+                        return;
+                      }
+                      setD(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        final loginEmail = AuthService.studentEmail('${m['name']}', roll.text);
+                        final uid = await AuthService.createLogin(loginEmail, AuthService.studentPassword(pin.text));
+                        final data = <String, dynamic>{
+                          'role': Roles.student,
+                          'schoolId': _schoolId,
+                          'name': m['name'],
+                          'email': loginEmail,
+                          'hasLogin': true,
+                          'rollNo': roll.text.trim(),
+                          'className': m['className'] ?? '',
+                          'section': m['section'] ?? '',
+                        };
+                        final batch = AuthService.db.batch();
+                        batch.set(AuthService.db.collection('users').doc(uid), data);
+                        batch.set(AuthService.members(_schoolId).doc(uid), {...data, 'createdAt': FieldValue.serverTimestamp()});
+                        batch.delete(AuthService.members(_schoolId).doc('${m['_id']}'));
+                        await batch.commit();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text('${m['name']} signs in with Full name "${m['name']}", Roll number "${roll.text.trim()}" and the PIN you set.'),
+                            duration: const Duration(seconds: 10),
+                          ));
+                        }
+                      } catch (e) {
+                        setD(() {
+                          busy = false;
+                          error = AuthService.friendly(e);
+                        });
+                      }
+                    },
+              child: const Text('Create login'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _add(String role) async {
+    final name = TextEditingController();
+    final email = TextEditingController();
+    final password = TextEditingController();
+    final roll = TextEditingController();
+    final pin = TextEditingController();
+    final className = TextEditingController();
+    final section = TextEditingController();
+    String? error;
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          Future<void> save() async {
+            // Students sign in with full name + roll number (+ school code): no email or password to set.
+            final isStudent = role == Roles.student;
+            if (name.text.trim().isEmpty ||
+                (isStudent
+                    ? (roll.text.trim().isEmpty || !RegExp(r'^\d{4,8}$').hasMatch(pin.text.trim()))
+                    : (email.text.trim().isEmpty || password.text.length < 6))) {
+              setD(() => error = isStudent
+                  ? 'Fill the full name, the roll number and a PIN of 4 to 8 digits.'
+                  : 'Fill the name, email and a password of 6 or more characters.');
+              return;
+            }
+            setD(() {
+              busy = true;
+              error = null;
+            });
+            try {
+              String loginEmail = email.text.trim();
+              String loginPassword = password.text;
+              if (isStudent) {
+                loginEmail = AuthService.studentEmail(name.text, roll.text);
+                loginPassword = AuthService.studentPassword(pin.text);
+              }
+              final uid = await AuthService.createLogin(loginEmail, loginPassword);
+              final data = <String, dynamic>{
+                'role': role,
+                'schoolId': _schoolId,
+                'name': name.text.trim(),
+                'email': loginEmail,
+                'hasLogin': true,
+                if (isStudent) 'rollNo': roll.text.trim(),
+                if (role == Roles.student) 'className': className.text.trim(),
+                if (role == Roles.student) 'section': section.text.trim().toUpperCase(),
+              };
+              final batch = AuthService.db.batch();
+              batch.set(AuthService.db.collection('users').doc(uid), data);
+              batch.set(AuthService.members(_schoolId).doc(uid),{...data, 'createdAt': FieldValue.serverTimestamp()});
+              await batch.commit();
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(isStudent
+                      ? '${name.text.trim()} added. They sign in with Full name "${name.text.trim()}", Roll number "${roll.text.trim()}" and the PIN you set.'
+                      : '${Roles.label(role)} added. Give $loginEmail the temporary password to sign in.'),
+                  duration: const Duration(seconds: 12),
+                ));
+              }
+            } catch (e) {
+              setD(() {
+                busy = false;
+                error = AuthService.friendly(e);
+              });
+            }
+          }
+
+          return AlertDialog(
+            title: Text('Add ${Roles.label(role).toLowerCase()}'),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name')),
+                    if (role != Roles.student) ...[
+                      TextField(
+                        controller: email,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(labelText: 'Email'),
+                      ),
+                      TextField(
+                        controller: password,
+                        decoration: const InputDecoration(labelText: 'Temporary password (6 or more characters)'),
+                      ),
+                    ],
+                    if (role == Roles.student) ...[
+                      TextField(controller: roll, decoration: const InputDecoration(labelText: 'Roll number')),
+                      TextField(
+                        controller: pin,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Student PIN (4 to 8 digits, kept secret)'),
+                      ),
+                      TextField(controller: className, decoration: const InputDecoration(labelText: 'Class (for example Class 8)')),
+                      TextField(controller: section, decoration: const InputDecoration(labelText: 'Section (for example B)')),
+                    ],
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(error!, style: const TextStyle(color: AppColors.danger)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: busy ? null : save,
+                child: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: AuthService.members(_schoolId).snapshots(),
+      builder: (context, snap) {
+        final docs = snap.data?.docs ?? [];
+        final open = _open;
+        final folder = open == null ? null : _folders.firstWhere((f) => f.$1 == open);
+
+        // ---- inside one folder: its people and an Add button for that role only
+        if (folder != null) {
+          final people = docs.map((d) => {...d.data(), '_id': d.id}).where((m) => m['role'] == open).toList()
+            ..sort((a, b) => '${a['name']}'.toLowerCase().compareTo('${b['name']}'.toLowerCase()));
+          return ListView(
+            padding: _pad,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _open = null),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  label: const Text('People & logins'),
+                ),
+              ),
+              _Title(folder.$2, sub: '${people.length} in this folder'),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () => _add(open!),
+                      icon: const Icon(Icons.person_add_alt_1_rounded),
+                      label: Text('Add ${Roles.label(folder.$1).toLowerCase()}'),
+                    ),
+                    if (open == Roles.student)
+                      OutlinedButton.icon(
+                        onPressed: _addSamples,
+                        icon: const Icon(Icons.group_add_rounded),
+                        label: const Text('Add 5 sample students'),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (snap.hasError) Text(AuthService.friendly(snap.error!)),
+              if (!snap.hasData && !snap.hasError) const Center(child: CircularProgressIndicator()),
+              if (snap.hasData && people.isEmpty) const _Card(child: Text('Nobody added yet.')),
+              for (final m in people)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _Card(
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: Colors.white,
+                          child: Text('${m['name'] ?? ''}'.isEmpty ? '?' : '${m['name']}'.substring(0, 1).toUpperCase(),
+                              style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w800)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${m['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                              Text(
+                                [
+                                  if (open == Roles.student && '${m['className'] ?? ''}'.isNotEmpty)
+                                    '${m['className']} ${m['section'] ?? ''}'.trim(),
+                                  if ('${m['rollNo'] ?? ''}'.isNotEmpty) 'Roll ${m['rollNo']}',
+                                  '${m['email'] ?? ''}'.isEmpty
+                                      ? 'no login'
+                                      : AuthService.isLoginId('${m['email']}')
+                                          ? 'signs in with name + roll no'
+                                          : '${m['email']}',
+                                ].join(' Â· '),
+                                style: const TextStyle(color: AppColors.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (open == Roles.student && '${m['email'] ?? ''}'.isEmpty)
+                          TextButton(onPressed: () => _giveLogin(m), child: const Text('Create login')),
+                        IconButton(
+                          tooltip: 'Edit',
+                          icon: const Icon(Icons.edit_rounded, color: AppColors.navy),
+                          onPressed: () => _edit(m),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete',
+                          icon: const Icon(Icons.delete_rounded, color: AppColors.danger),
+                          onPressed: () => _delete(m),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        }
+
+        // ---- the three folders
+        int count(String role) => docs.where((d) => d.data()['role'] == role).length;
+        return ListView(
+          padding: _pad,
+          children: [
+            const _Title('People & logins', sub: 'Open a folder to see and add students, teachers and parents'),
+            if (snap.hasError) Text(AuthService.friendly(snap.error!)),
+            if (!snap.hasData && !snap.hasError) const Center(child: CircularProgressIndicator()),
+            for (final f in _folders)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => setState(() => _open = f.$1),
+                  child: _Card(
+                    child: Row(
+                      children: [
+                        CircleAvatar(backgroundColor: Colors.white, child: Icon(f.$3, color: AppColors.teal)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(f.$2, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                              Text('${count(f.$1)} user(s)', style: const TextStyle(color: AppColors.muted)),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, color: AppColors.navy),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ------------------------------------------------------------ STAFF
+
+class _StaffPage extends StatelessWidget {
+  const _StaffPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Staff', sub: 'All teaching and office staff'),
+        ...List.generate(staffList.length, (i) {
+          final s = staffList[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: Colors.white,
+                    child: Text(s[0].substring(0, 1), style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s[0], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                        Text('${s[1]} Â· ${s[2]}', style: const TextStyle(color: AppColors.muted)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ STAFF ATTENDANCE
+
+class _StaffAttendancePage extends StatefulWidget {
+  const _StaffAttendancePage();
+
+  @override
+  State<_StaffAttendancePage> createState() => _StaffAttendancePageState();
+}
+
+class _StaffAttendancePageState extends State<_StaffAttendancePage> {
+  @override
+  Widget build(BuildContext context) {
+    final present = staffPresentToday.values.where((v) => v).length;
+    final names = staffPresentToday.keys.toList();
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Staff attendance', sub: 'Mark who is in today'),
+        _Card(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              Column(children: [
+                Text('$present', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.teal)),
+                const Text('Present', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              ]),
+              Column(children: [
+                Text('${names.length - present}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.danger)),
+                const Text('Absent', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              ]),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...List.generate(names.length, (i) {
+          final name = names[i];
+          final here = staffPresentToday[name]!;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                activeThumbColor: AppColors.teal,
+                title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                subtitle: Text(here ? 'Present' : 'Absent', style: TextStyle(color: here ? AppColors.teal : AppColors.danger)),
+                value: here,
+                onChanged: (v) => setState(() => staffPresentToday[name] = v),
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ LEAVE APPROVALS
+
+class _LeavePage extends StatefulWidget {
+  const _LeavePage();
+
+  @override
+  State<_LeavePage> createState() => _LeavePageState();
+}
+
+class _LeavePageState extends State<_LeavePage> {
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Leave approvals', sub: 'Approve or reject staff leave'),
+        ...List.generate(leaveRequests.length, (i) {
+          final l = leaveRequests[i];
+          final pending = l.status == 'Pending';
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
+                      _Pill(l.status, _leaveColor(l.status)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text('${l.days} day(s) Â· ${l.reason}', style: const TextStyle(color: AppColors.muted)),
+                  if (pending) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => setState(() => l.status = 'Rejected'),
+                          child: const Text('Reject'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: () => setState(() => l.status = 'Approved'),
+                          child: const Text('Approve'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ PAYROLL
+
+const _payrollPin = '1234'; // demo PIN
+
+/// Payroll opens only after the 4 digit PIN. It locks again each time you leave the page.
+class _PayrollPage extends StatefulWidget {
+  const _PayrollPage();
+
+  @override
+  State<_PayrollPage> createState() => _PayrollPageState();
+}
+
+class _PayrollPageState extends State<_PayrollPage> {
+  final _pin = TextEditingController();
+  bool _open = false;
+  bool _wrong = false;
+
+  void _check() {
+    if (_pin.text == _payrollPin) {
+      setState(() {
+        _open = true;
+        _wrong = false;
+      });
+    } else {
+      setState(() => _wrong = true);
+      _pin.clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_open) return const _PayrollContent();
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Payroll', sub: 'Enter the 4 digit PIN to view salaries'),
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(Icons.lock_rounded, color: AppColors.navy, size: 40),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _pin,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 24, letterSpacing: 12),
+                decoration: InputDecoration(
+                  counterText: '',
+                  hintText: 'â€¢â€¢â€¢â€¢',
+                  errorText: _wrong ? 'Wrong PIN. Try again.' : null,
+                ),
+                onChanged: (v) {
+                  if (v.length == 4) _check();
+                },
+                onSubmitted: (_) => _check(),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: _check, child: const Text('Unlock')),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PayrollContent extends StatelessWidget {
+  const _PayrollContent();
+
+  @override
+  Widget build(BuildContext context) {
+    final total = monthlyPayroll.fold<int>(0, (a, p) => a + int.parse(p[1].replaceAll(',', '')));
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Payroll', sub: 'Monthly salary (sample)'),
+        _Card(
+          child: Row(
+            children: [
+              const Icon(Icons.account_balance_wallet_rounded, color: AppColors.teal, size: 30),
+              const SizedBox(width: 12),
+              Expanded(child: Text('Total this month', style: const TextStyle(color: AppColors.muted))),
+              Text('â‚¹$total', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...List.generate(monthlyPayroll.length, (i) {
+          final p = monthlyPayroll[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Row(
+                children: [
+                  Expanded(child: Text(p[0], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
+                  Text('â‚¹${p[1]}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.teal)),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ REVIEWS
+
+class _ReviewsPage extends StatefulWidget {
+  const _ReviewsPage();
+
+  @override
+  State<_ReviewsPage> createState() => _ReviewsPageState();
+}
+
+class _ReviewsPageState extends State<_ReviewsPage> {
+  @override
+  Widget build(BuildContext context) {
+    final staffReviews = reviews.where((r) => r.targetType != 'Student').toList();
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Reviews', sub: 'Student reviews. Shown to staff only after you approve.'),
+        ...List.generate(staffReviews.length, (i) {
+          final r = staffReviews[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('${r.target} Â· ${r.targetType}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                      ),
+                      _Pill(r.approved ? 'Approved' : 'Waiting', r.approved ? const Color(0xFF16A34A) : const Color(0xFFF59E0B)),
+                    ],
+                  ),
+                  Row(children: List.generate(5, (s) => Icon(s < r.rating ? Icons.star : Icons.star_border, color: AppColors.gold, size: 18))),
+                  const SizedBox(height: 4),
+                  Text('"${r.comment}"', style: const TextStyle(color: AppColors.muted)),
+                  if (!r.approved) ...[
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                        onPressed: () => setState(() => r.approved = true),
+                        child: const Text('Approve'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+

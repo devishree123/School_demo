@@ -1,0 +1,1627 @@
+﻿import 'package:flutter/material.dart';
+
+import 'dart:typed_data';
+
+import 'package:image_picker/image_picker.dart';
+
+import '../data/mock_data.dart';
+import '../services/activity_log.dart';
+import '../theme.dart';
+import '../widgets/motion.dart';
+
+/// The student's photo chosen from the device. Kept in memory while the app runs.
+Uint8List? _studentPhoto;
+
+/// Circle with the student's photo, or initials until a photo is chosen. Tap to pick one.
+class _PhotoAvatar extends StatefulWidget {
+  const _PhotoAvatar({this.radius = 30});
+  final double radius;
+
+  @override
+  State<_PhotoAvatar> createState() => _PhotoAvatarState();
+}
+
+class _PhotoAvatarState extends State<_PhotoAvatar> {
+  Future<void> _pick() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 400, imageQuality: 85);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    setState(() => _studentPhoto = bytes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = _studentPhoto;
+    return GestureDetector(
+      onTap: _pick,
+      child: Stack(
+        children: [
+          CircleAvatar(
+            radius: widget.radius,
+            backgroundColor: AppColors.gold,
+            backgroundImage: photo == null ? null : MemoryImage(photo),
+            child: photo == null
+                ? Text(
+                    'SS',
+                    style: TextStyle(color: Colors.white, fontSize: widget.radius * 0.65, fontWeight: FontWeight.w800),
+                  )
+                : null,
+          ),
+          const Positioned(
+            right: 0,
+            bottom: 0,
+            child: CircleAvatar(
+              radius: 11,
+              backgroundColor: AppColors.navy2,
+              child: Icon(Icons.camera_alt, size: 12, color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const _pad = EdgeInsets.fromLTRB(16, 12, 16, 24);
+
+/// One soft colour used for every box, and a slightly deeper one for the selected chip.
+const _pink = Color(0xFFBAE6FD);        // sky 200 (boxes and chips)
+const _pinkSelected = Color(0xFF7DD3FC); // sky 300 (selected chip)
+const _pinkEdge = Color(0xFF7DD3FC);     // sky 300 (borders)
+
+class _Section {
+  const _Section(this.label, this.icon, this.color);
+  final String label;
+  final IconData icon;
+  final Color color;
+}
+
+/// All 16 parent sections, in the order the parent asked for.
+/// Each section has its own colour.
+const _sections = <_Section>[
+  _Section('Home', Icons.home_rounded, Color(0xFF0EA5E9)),
+  _Section('Notifications', Icons.notifications_rounded, Color(0xFFE11D48)),
+  _Section('Attendance', Icons.how_to_reg_rounded, Color(0xFF16A34A)),
+  _Section('Homework', Icons.menu_book_rounded, Color(0xFFF97316)),
+  _Section('Report card', Icons.workspace_premium_rounded, Color(0xFF7C3AED)),
+  _Section('Student profile', Icons.person_rounded, Color(0xFF2563EB)),
+  _Section('Online payment', Icons.payments_rounded, Color(0xFFDC2626)),
+  _Section('Teachers', Icons.school_rounded, Color(0xFF0D9488)),
+  _Section('Events', Icons.celebration_rounded, Color(0xFFEA580C)),
+  _Section('Exam planner', Icons.event_note_rounded, Color(0xFF4F46E5)),
+  _Section('Message teacher', Icons.chat_bubble_outline_rounded, Color(0xFFDB2777)),
+  _Section('Request leave', Icons.beach_access_outlined, Color(0xFFCA8A04)),
+  _Section('Book meeting', Icons.event_available_outlined, Color(0xFF0891B2)),
+  _Section('Timetable', Icons.schedule_rounded, Color(0xFF65A30D)),
+  _Section('Bus tracking', Icons.directions_bus_outlined, Color(0xFF059669)),
+  _Section('Progress', Icons.insights_outlined, Color(0xFF9333EA)),
+];
+
+class ParentHome extends StatefulWidget {
+  const ParentHome({super.key});
+
+  @override
+  State<ParentHome> createState() => _ParentHomeState();
+}
+
+class _ParentHomeState extends State<ParentHome> {
+  int _tab = 0;
+
+  void _go(int i) {
+    setState(() => _tab = i);
+    ActivityLog.log('Opened ${_sections[i].label}');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    ActivityLog.log('Signed in');
+  }
+
+  Widget _page() {
+    switch (_tab) {
+      case 0:
+        return const _HomePage();
+      case 1:
+        return const _NotificationsPage();
+      case 2:
+        return const _AttendancePage();
+      case 3:
+        return const _HomeworkPage();
+      case 4:
+        return const _ReportPage();
+      case 5:
+        return const _ProfilePage();
+      case 6:
+        return const _PaymentsPage();
+      case 7:
+        return const _TeachersPage();
+      case 8:
+        return const _EventsPage();
+      case 9:
+        return const _ExamPage();
+      case 10:
+        return const _MessagePage();
+      case 11:
+        return const _LeavePage();
+      case 12:
+        return const _MeetingPage();
+      case 13:
+        return const _TimetablePage();
+      case 14:
+        return const _BusPage();
+      default:
+        return const _ProgressPage();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 800;
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      // On a phone the vertical list opens from the menu button
+      drawer: wide
+          ? null
+          : Drawer(
+              child: SafeArea(
+                child: _SideList(
+                  selected: _tab,
+                  onSelect: (i) {
+                    Navigator.pop(context);
+                    _go(i);
+                  },
+                ),
+              ),
+            ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Builder(
+              builder: (ctx) => _TopBar(
+                badgeCount: notifications.length,
+                onBell: () => _go(1),
+                onMenu: wide ? null : () => Scaffold.of(ctx).openDrawer(),
+              ),
+            ),
+            Expanded(
+              child: Row(
+                children: [
+                  // On a laptop the vertical list stays on the left
+                  if (wide)
+                    SizedBox(
+                      width: 230,
+                      child: _SideList(selected: _tab, onSelect: _go),
+                    ),
+                  Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: SlideTransition(
+                    position: Tween(begin: const Offset(0, 0.03), end: Offset.zero).animate(anim),
+                    child: child,
+                  ),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(_tab),
+                  child: _Tint(color: _sections[_tab].color, child: _page()),
+                ),
+              ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------ shared pieces
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.badgeCount, required this.onBell, this.onMenu});
+  final int badgeCount;
+  final VoidCallback onBell;
+  final VoidCallback? onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 12, 8),
+      child: Row(
+        children: [
+          if (onMenu != null)
+            IconButton(onPressed: onMenu, icon: const Icon(Icons.menu_rounded, color: AppColors.navy)),
+          const SizedBox(width: 4),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [AppColors.teal, AppColors.navy2]),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [BoxShadow(color: AppColors.teal.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
+            ),
+            child: const Icon(Icons.school, color: Colors.white),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('School Platform', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                Text('PARENT APP', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: AppColors.teal)),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onBell,
+            icon: Badge(
+              label: Text('$badgeCount'),
+              isLabelVisible: badgeCount > 0,
+              child: const Icon(Icons.notifications_none_rounded, color: AppColors.navy),
+            ),
+          ),
+          const _PhotoAvatar(radius: 20),
+        ],
+      ),
+    );
+  }
+}
+
+/// The 16 sections as a vertical list, one per row.
+class _SideList extends StatelessWidget {
+  const _SideList({required this.selected, required this.onSelect});
+  final int selected;
+  final void Function(int) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      itemCount: _sections.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, i) {
+        final s = _sections[i];
+        final on = i == selected;
+        return Material(
+          color: on ? _pinkSelected : _pink,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onSelect(i),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(s.icon, size: 18, color: AppColors.navy),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      s.label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                        color: AppColors.navy,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Passes the current section's colour down to every card on that page.
+class _Tint extends InheritedWidget {
+  const _Tint({required this.color, required super.child});
+
+  final Color color;
+
+  /// A very light tint of the section colour, for card backgrounds.
+  static Color surface(BuildContext context) => _pink;
+
+  /// A soft border for the boxes.
+  static Color edge(BuildContext context) => _pinkEdge;
+
+  @override
+  bool updateShouldNotify(_Tint oldWidget) => oldWidget.color != color;
+}
+
+/// White card used across the app. Each card rises into place as it appears.
+class _Card extends StatelessWidget {
+  const _Card({required this.child, this.padding = const EdgeInsets.all(16), this.delayMs = 0});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final int delayMs;
+
+  @override
+  Widget build(BuildContext context) {
+    return RiseIn(
+      delayMs: delayMs,
+      child: Container(
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: _Tint.surface(context),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _Tint.edge(context)),
+          boxShadow: [BoxShadow(color: AppColors.navy.withValues(alpha: 0.06), blurRadius: 14, offset: const Offset(0, 5))],
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.text, {this.sub});
+  final String text;
+  final String? sub;
+
+  @override
+  Widget build(BuildContext context) {
+    return RiseIn(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(text, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.navy)),
+            if (sub != null) Text(sub!, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+void _demo(BuildContext context, String text) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+/// Columns: fewer on a phone, more on a laptop or desktop window.
+int _cols(BuildContext context, int phone, int wide) =>
+    MediaQuery.sizeOf(context).width >= 800 ? wide : phone;
+
+// ------------------------------------------------------------ 1. HOME
+
+class _HomePage extends StatelessWidget {
+  const _HomePage();
+
+  static const _statStyle = TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy);
+
+  @override
+  Widget build(BuildContext context) {
+    final present = attendanceLast10.where((s) => s == 'Present').length;
+    final pct = present * 100 / attendanceLast10.length;
+    final pendingHw = homework.where((h) => h['done'] == false).length;
+    final feesDue = fees.where((f) => f['paid'] == false).fold<int>(0, (a, f) => a + (f['amount'] as int));
+
+    return ListView(
+      padding: _pad,
+      children: [
+        RiseIn(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [AppColors.teal, AppColors.navy2], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                boxShadow: [BoxShadow(color: AppColors.navy2.withValues(alpha: 0.30), blurRadius: 20, offset: const Offset(0, 10))],
+              ),
+              child: Stack(
+                children: [
+                  Positioned(right: -30, top: -40, child: _glow(120)),
+                  Positioned(right: 40, bottom: -50, child: _glow(90)),
+                  Row(
+                    children: [
+                      const _PhotoAvatar(radius: 30),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Good morning,', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                            Text(childName, style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                            SizedBox(height: 2),
+                            Text('$childClass · Roll 14 (sample)', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: _cols(context, 2, 4),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 2.0,
+          children: [
+            _stat(Icons.how_to_reg_rounded, const Color(0xFF16A34A),
+                CountUp(value: pct, format: (v) => '${v.round()}%', style: _statStyle), 'Attendance (last 10 days)', 0),
+            _stat(Icons.menu_book_rounded, const Color(0xFFF97316),
+                CountUp(value: pendingHw.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Homework pending', 80),
+            _stat(Icons.payments_rounded, const Color(0xFFDC2626),
+                CountUp(value: feesDue.toDouble(), format: (v) => '₹${v.round()}', style: _statStyle), 'Fees due', 160),
+            _stat(Icons.event_note_rounded, const Color(0xFF4F46E5),
+                const Text('5 Dec', style: _statStyle), 'Next exam: Maths', 240),
+          ],
+        ),
+        ..._homeExtras(),
+      ],
+    );
+  }
+
+  Widget _glow(double size) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.10)),
+      );
+
+  Widget _stat(IconData icon, Color color, Widget value, String label, int delay) => _Card(
+        delayMs: delay,
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  value,
+                  Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+// ------------------------------------------------------------ 2. NOTIFICATIONS
+
+class _NotificationsPage extends StatelessWidget {
+  const _NotificationsPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Notifications', sub: 'Latest updates from the school'),
+        ...List.generate(notifications.length, (i) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _Card(
+                delayMs: i * 70,
+                child: Row(
+                  children: [
+                    const CircleAvatar(radius: 18, backgroundColor: Color(0xFFFFE4E6), child: Icon(Icons.notifications_rounded, color: Color(0xFFE11D48), size: 18)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(notifications[i])),
+                  ],
+                ),
+              ),
+            )),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 3. ATTENDANCE
+
+
+
+const _year = 2026;
+const _monthNames = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const _weekHeads = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/// Sample attendance for one day. Weekends are holidays, and days after today have no record yet.
+String? _sampleStatus(int month, int day) {
+  final date = DateTime(_year, month, day);
+  if (date.isAfter(DateTime(2026, 11, 27))) return null; // no record yet
+  if (date.weekday >= 6) return 'Holiday'; // Saturday, Sunday
+  if (day % 11 == 0) return 'Absent';
+  if (day % 13 == 0) return 'Leave';
+  if (day % 7 == 0) return 'Late';
+  return 'Present';
+}
+
+/// One colour per attendance status.
+Color _statusColor(String? status) {
+  switch (status) {
+    case 'Present':
+      return const Color(0xFF86EFAC); // green
+    case 'Late':
+      return const Color(0xFFFDE68A); // amber
+    case 'Absent':
+      return const Color(0xFFFCA5A5); // red
+    case 'Leave':
+      return const Color(0xFFA5F3FC); // cyan
+    case 'Holiday':
+      return const Color(0xFFDDD6FE); // purple
+    default:
+      return Colors.white; // no record yet
+  }
+}
+
+class _AttendancePage extends StatefulWidget {
+  const _AttendancePage();
+
+  @override
+  State<_AttendancePage> createState() => _AttendancePageState();
+}
+
+class _AttendancePageState extends State<_AttendancePage> {
+  int _month = 11; // November 2026 (current month in the sample)
+
+  @override
+  Widget build(BuildContext context) {
+    final days = DateTime(_year, _month + 1, 0).day;
+    final offset = DateTime(_year, _month, 1).weekday - 1; // empty cells before day 1
+
+    var present = 0, late = 0, absent = 0;
+    final cells = <Widget>[
+      for (var i = 0; i < offset; i++) const SizedBox(),
+    ];
+    for (var d = 1; d <= days; d++) {
+      final s = _sampleStatus(_month, d);
+      if (s == 'Present') present++;
+      if (s == 'Late') late++;
+      if (s == 'Absent') absent++;
+      cells.add(_dayCell(d, s));
+    }
+
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Attendance', sub: 'Day by day, for every month'),
+
+        // Month chips, January to December
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: 12,
+            separatorBuilder: (_, _) => const SizedBox(width: 6),
+            itemBuilder: (_, i) {
+              final on = i + 1 == _month;
+              return Material(
+                color: on ? _pinkSelected : _pink,
+                shape: StadiumBorder(side: BorderSide(color: _pinkEdge)),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => setState(() => _month = i + 1),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    child: Text(
+                      _monthNames[i].substring(0, 3),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                        color: AppColors.navy,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Month total
+        _Card(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _count('Present', present, AppColors.teal),
+              _count('Late', late, AppColors.gold),
+              _count('Absent', absent, AppColors.danger),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Calendar grid
+        _Card(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            children: [
+              Text(
+                '${_monthNames[_month - 1]} $_year',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (final h in _weekHeads)
+                    Expanded(
+                      child: Text(
+                        h,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.muted),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 7,
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+                childAspectRatio: 1.15,
+                children: cells,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        Wrap(
+          spacing: 16,
+          runSpacing: 6,
+          children: [
+            _Legend(color: _statusColor('Present'), label: 'Present'),
+            _Legend(color: _statusColor('Late'), label: 'Late'),
+            _Legend(color: _statusColor('Absent'), label: 'Absent'),
+            _Legend(color: _statusColor('Leave'), label: 'Leave'),
+            _Legend(color: _statusColor('Holiday'), label: 'Holiday'),
+            _Legend(color: Colors.white, label: 'No record yet'),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _count(String label, int value, Color color) => RiseIn(
+        child: Column(
+          children: [
+            Text('$value', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color)),
+            Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          ],
+        ),
+      );
+
+  Widget _dayCell(int day, String? status) {
+    // Each status has its own colour. White means no record yet.
+    final color = _statusColor(status);
+    final label = status ?? '—';
+    final filled = status != null;
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: filled ? color : Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: filled ? color : AppColors.line),
+        boxShadow: filled
+            ? [BoxShadow(color: color.withValues(alpha: 0.30), blurRadius: 6, offset: const Offset(0, 3))]
+            : const [],
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            '$day',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.navy),
+          ),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: AppColors.navy),
+          ),
+        ],
+      ),
+    );
+  }
+}
+class _Legend extends StatelessWidget {
+  const _Legend({required this.color, required this.label});
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(width: 12, height: 12, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
+        const SizedBox(width: 6),
+        Text(label, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 4. HOMEWORK
+
+class _HomeworkPage extends StatefulWidget {
+  const _HomeworkPage();
+
+  @override
+  State<_HomeworkPage> createState() => _HomeworkPageState();
+}
+
+class _HomeworkPageState extends State<_HomeworkPage> {
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Homework', sub: 'Tick a task when it is done'),
+        ...List.generate(homework.length, (i) {
+          final h = homework[i];
+          final done = h['done'] as bool;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: done,
+                    activeColor: AppColors.teal,
+                    onChanged: (v) {
+                      setState(() => homework[i]['done'] = v ?? false);
+                      ActivityLog.log((v ?? false) ? 'Marked homework done' : 'Marked homework not done', detail: '${h['subject']}: ${h['task']}');
+                    },
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(h['subject'] as String, style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700, fontSize: 13)),
+                        Text(
+                          h['task'] as String,
+                          style: TextStyle(
+                            decoration: done ? TextDecoration.lineThrough : null,
+                            color: done ? AppColors.muted : AppColors.navy,
+                          ),
+                        ),
+                        Text('Due: ${h['due']}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 5. REPORT CARD
+
+class _ReportPage extends StatelessWidget {
+  const _ReportPage();
+
+  @override
+  Widget build(BuildContext context) {
+    const head = TextStyle(color: Colors.white, fontWeight: FontWeight.w700);
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Report card', sub: 'Term 1 (sample results)'),
+        RiseIn(
+          child: Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            color: _Tint.surface(context),
+            child: Table(
+              columnWidths: const {0: FlexColumnWidth(2.2), 1: FlexColumnWidth(1), 2: FlexColumnWidth(1)},
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              children: [
+                const TableRow(
+                  decoration: BoxDecoration(color: AppColors.navy2),
+                  children: [
+                    Padding(padding: EdgeInsets.all(12), child: Text('Subject', style: head)),
+                    Padding(padding: EdgeInsets.all(12), child: Text('Marks', style: head, textAlign: TextAlign.center)),
+                    Padding(padding: EdgeInsets.all(12), child: Text('Grade', style: head, textAlign: TextAlign.center)),
+                  ],
+                ),
+                ...List.generate(reportCard.length, (i) {
+                  final r = reportCard[i];
+                  return TableRow(
+                    decoration: BoxDecoration(color: i.isEven ? Colors.transparent : Colors.white.withValues(alpha: 0.6)),
+                    children: [
+                      Padding(padding: const EdgeInsets.all(12), child: Text(r[0])),
+                      Padding(padding: const EdgeInsets.all(12), child: Text(r[1], textAlign: TextAlign.center)),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(r[2], textAlign: TextAlign.center, style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700)),
+                      ),
+                    ],
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 6. STUDENT PROFILE
+
+class _ProfilePage extends StatelessWidget {
+  const _ProfilePage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        // The student's own photo, large, so the parent can see their child
+        const Center(
+          child: Column(
+            children: [
+              _PhotoAvatar(radius: 56),
+              SizedBox(height: 8),
+              Text(childName, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
+              Text('Tap the photo to change it', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        const _Title('Student profile'),
+        _Card(
+          child: Column(
+            children: [
+              _InfoRow('Name', childName),
+              _InfoRow('Class', childClass),
+              _InfoRow('Roll number', '14 (sample)'),
+              _InfoRow('Parent contact', 'Sample: +91 00000 00000'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 7. ONLINE PAYMENT
+
+class _PaymentsPage extends StatefulWidget {
+  const _PaymentsPage();
+
+  @override
+  State<_PaymentsPage> createState() => _PaymentsPageState();
+}
+
+class _PaymentsPageState extends State<_PaymentsPage> {
+  Future<void> _pay(Map<String, Object> f) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Pay fee'),
+        content: const Text('Online payment through Razorpay is connected in the build phase. This demo does not charge any money.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Close')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Mark as paid (demo)')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      setState(() => f['paid'] = true);
+      ActivityLog.log('Paid a fee', detail: '${f['name'] ?? f['title'] ?? 'Fee'}');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Online payment', sub: 'Fees for this student'),
+        ...List.generate(fees.length, (i) {
+          final f = fees[i];
+          final paid = f['paid'] == true;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(f['item'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Text('₹${f['amount']}', style: const TextStyle(color: AppColors.muted)),
+                      ],
+                    ),
+                  ),
+                  paid
+                      ? const Chip(label: Text('Paid'))
+                      : FilledButton(onPressed: () => _pay(f), child: const Text('Pay')),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 8. TEACHERS
+
+class _TeachersPage extends StatelessWidget {
+  const _TeachersPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Teachers', sub: 'Subject teachers for this class'),
+        ...List.generate(teachers.length, (i) {
+          final t = teachers[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: AppColors.tealSoft,
+                    child: Text(t[0].split(' ').last.substring(0, 1), style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t[0], style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Text(t[1], style: const TextStyle(color: AppColors.muted)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 9. EVENTS
+
+class _EventsPage extends StatelessWidget {
+  const _EventsPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Events', sub: 'Upcoming school events'),
+        ...List.generate(events.length, (i) {
+          final e = events[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(color: const Color(0xFFFFEDD5), borderRadius: BorderRadius.circular(12)),
+                    child: Text(e[1], style: const TextStyle(color: Color(0xFFEA580C), fontWeight: FontWeight.w700, fontSize: 12)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(e[0], style: const TextStyle(fontWeight: FontWeight.w600))),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 10. EXAM PLANNER
+
+class _ExamPage extends StatelessWidget {
+  const _ExamPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Exam planner', sub: 'Upcoming tests and exams'),
+        ...List.generate(examPlanner.length, (i) {
+          final e = examPlanner[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: Color(0xFFE0E7FF),
+                    child: Icon(Icons.event_note_rounded, color: Color(0xFF4F46E5)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(e[0], style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Text('${e[1]} · ${e[2]}', style: const TextStyle(color: AppColors.muted)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 11. MESSAGE TEACHER
+
+class _MessagePage extends StatefulWidget {
+  const _MessagePage();
+
+  @override
+  State<_MessagePage> createState() => _MessagePageState();
+}
+
+class _MessagePageState extends State<_MessagePage> {
+  final _msg = TextEditingController();
+  String _to = teachers.first[0];
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Message teacher', sub: 'Send a note to a teacher'),
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: _to,
+                decoration: const InputDecoration(labelText: 'Teacher'),
+                items: teachers.map((t) => DropdownMenuItem(value: t[0], child: Text(t[0]))).toList(),
+                onChanged: (v) => setState(() => _to = v ?? _to),
+              ),
+              const SizedBox(height: 12),
+              TextField(controller: _msg, maxLines: 4, decoration: const InputDecoration(labelText: 'Your message')),
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: () {
+                    ActivityLog.log('Messaged a teacher', detail: '$_to: ${_msg.text.trim()}');
+                    _demo(context, 'Message sent to $_to (demo)');
+                    _msg.clear();
+                  },
+                  child: const Text('Send message'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 12. REQUEST LEAVE
+
+class _LeavePage extends StatelessWidget {
+  const _LeavePage();
+
+  @override
+  Widget build(BuildContext context) {
+    final from = TextEditingController();
+    final reason = TextEditingController();
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Request leave', sub: 'Leave for your child'),
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(controller: from, decoration: const InputDecoration(labelText: 'From date (dd/mm/yyyy)')),
+              const SizedBox(height: 12),
+              TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason')),
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: () {
+                    ActivityLog.log('Requested leave', detail: '${from.text.trim()} · ${reason.text.trim()}');
+                    _demo(context, 'Leave request sent to the school (demo)');
+                  },
+                  child: const Text('Send request'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 13. BOOK MEETING
+
+class _MeetingPage extends StatelessWidget {
+  const _MeetingPage();
+
+  @override
+  Widget build(BuildContext context) {
+    const slots = ['Mon 14 Dec, 10:00 AM', 'Tue 15 Dec, 2:00 PM', 'Thu 17 Dec, 11:30 AM'];
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Book meeting', sub: 'Parent-teacher meeting slots'),
+        ...List.generate(slots.length, (i) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _Card(
+                delayMs: i * 70,
+                child: Row(
+                  children: [
+                    const Icon(Icons.event_available, color: AppColors.teal),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(slots[i], style: const TextStyle(fontWeight: FontWeight.w600))),
+                    FilledButton(
+                      onPressed: () => _demo(context, 'Meeting requested: ${slots[i]} (demo)'),
+                      child: const Text('Book'),
+                    ),
+                  ],
+                ),
+              ),
+            )),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 14. TIMETABLE
+
+class _TimetablePage extends StatelessWidget {
+  const _TimetablePage();
+
+  @override
+  Widget build(BuildContext context) {
+    const periods = [
+      ['09:00', 'Maths'],
+      ['09:45', 'English'],
+      ['10:30', 'Science'],
+      ['11:15', 'Break'],
+      ['11:30', 'Social Studies'],
+      ['12:15', 'Computer'],
+    ];
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Timetable', sub: "Today's periods"),
+        ...List.generate(periods.length, (i) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _Card(
+                delayMs: i * 60,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    Text(periods[i][0], style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 16),
+                    Expanded(child: Text(periods[i][1], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
+                  ],
+                ),
+              ),
+            )),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 15. BUS TRACKING
+
+class _BusPage extends StatelessWidget {
+  const _BusPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: const [
+        _Title('Bus tracking', sub: 'Live location (sample)'),
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.directions_bus, color: AppColors.teal, size: 28),
+                  SizedBox(width: 12),
+                  Text('Bus 12', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                ],
+              ),
+              SizedBox(height: 12),
+              _InfoRow('Stops away', '4'),
+              _InfoRow('Expected at your stop', 'around 7:40 AM'),
+              _InfoRow('Driver', 'Sample driver'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 16. PROGRESS
+
+class _ProgressPage extends StatelessWidget {
+  const _ProgressPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Progress', sub: 'Marks by subject (Term 1)'),
+        ...List.generate(reportCard.length, (i) {
+          final r = reportCard[i];
+          final marks = int.tryParse(r[1]) ?? 0;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Card(
+              delayMs: i * 70,
+              child: Row(
+                children: [
+                  SizedBox(width: 110, child: Text(r[0], style: const TextStyle(fontWeight: FontWeight.w600))),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: marks / 100),
+                        duration: const Duration(milliseconds: 800),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, v, _) => LinearProgressIndicator(
+                          value: v,
+                          minHeight: 10,
+                          color: AppColors.teal,
+                          backgroundColor: AppColors.tealSoft,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text('$marks', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow(this.label, this.value);
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Expanded(flex: 5, child: Text(label, style: const TextStyle(color: AppColors.muted))),
+          Expanded(flex: 6, child: Text(value, textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w600))),
+        ],
+      ),
+    );
+  }
+}
+
+
+// ------------------------------------------------------------ HOME EXTRAS
+
+/// Pictures chosen for the picture boxes on Home, kept in memory while the app runs.
+final Map<String, Uint8List> _slotPhotos = {};
+
+/// A picture box. Tap it to choose a picture. Until then it shows a soft placeholder.
+class _PhotoSlot extends StatefulWidget {
+  const _PhotoSlot({required this.id, required this.icon, required this.height, this.label});
+  final String id;
+  final IconData icon;
+  final double height;
+  final String? label;
+
+  @override
+  State<_PhotoSlot> createState() => _PhotoSlotState();
+}
+
+class _PhotoSlotState extends State<_PhotoSlot> {
+  Future<void> _pick() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 800, imageQuality: 85);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    setState(() => _slotPhotos[widget.id] = bytes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = _slotPhotos[widget.id];
+    return RiseIn(
+      child: GestureDetector(
+        onTap: _pick,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            height: widget.height,
+            width: double.infinity,
+            child: photo != null
+                ? Image.memory(photo, fit: BoxFit.cover)
+                : DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Colors.white, Color(0xFFBAE6FD)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(widget.icon, size: widget.height * 0.28, color: AppColors.navy2),
+                        if (widget.label != null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            child: Text(
+                              widget.label!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Everything shown below the stats on Home.
+List<Widget> _homeExtras() {
+  const periods = [
+    ['09:00', 'Maths'],
+    ['09:45', 'English'],
+    ['10:30', 'Science'],
+  ];
+  final paid = fees.where((f) => f['paid'] == true).fold<int>(0, (a, f) => a + (f['amount'] as int));
+  final total = fees.fold<int>(0, (a, f) => a + (f['amount'] as int));
+  final ratio = total == 0 ? 0.0 : paid / total;
+
+  return [
+    const SizedBox(height: 20),
+    const _Title('Event of the week'),
+    _PhotoSlot(id: 'event', icon: Icons.celebration_rounded, height: 140, label: 'Add a picture of the event'),
+    const SizedBox(height: 8),
+    const _Card(
+      padding: EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Icon(Icons.event_rounded, color: AppColors.navy2),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text('Annual sports day · 12 Dec 2026', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+          ),
+        ],
+      ),
+    ),
+
+    const SizedBox(height: 20),
+    const _Title('Class moments', sub: 'Tap a box to add a photo'),
+    Row(
+      children: [
+        for (var i = 0; i < 4; i++)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
+              child: _PhotoSlot(id: 'class$i', icon: Icons.photo_camera_rounded, height: 96),
+            ),
+          ),
+      ],
+    ),
+
+    const SizedBox(height: 20),
+    const _Title("Today's classes"),
+    _Card(
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          for (final p in periods)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(p[0], style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                  Text(p[1], style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ),
+
+    const SizedBox(height: 20),
+    const _Title('Fees', sub: 'Paid so far this term'),
+    _Card(
+      child: Row(
+        children: [
+          SizedBox(
+            width: 92,
+            height: 92,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CircularProgressIndicator(value: ratio, strokeWidth: 9, color: AppColors.teal, backgroundColor: Colors.white),
+                Text('${(ratio * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Fees paid', style: TextStyle(color: AppColors.muted)),
+                Text('₹$paid of ₹$total', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+
+    const SizedBox(height: 20),
+    const _Title('Achievements'),
+    const Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        _Badge(Icons.emoji_events_rounded, 'Top in Computer', Color(0xFFF59E0B)),
+        _Badge(Icons.verified_rounded, 'Full attendance week', Color(0xFF16A34A)),
+        _Badge(Icons.local_fire_department_rounded, '5-day homework streak', Color(0xFFF97316)),
+      ],
+    ),
+
+    const SizedBox(height: 20),
+    const _Title('Your teacher'),
+    _Card(
+      child: Row(
+        children: [
+          SizedBox(width: 96, child: _PhotoSlot(id: 'teacher', icon: Icons.person_rounded, height: 96)),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Mr. Ravi · Maths', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                SizedBox(height: 6),
+                Text(
+                  '"Keep practising a little every day!"',
+                  style: TextStyle(color: AppColors.muted, fontStyle: FontStyle.italic),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+
+    const SizedBox(height: 20),
+    const Row(
+      children: [
+        Expanded(
+          child: _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.wb_sunny_rounded, color: Color(0xFFF59E0B), size: 28),
+                SizedBox(height: 8),
+                Text('31°C', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                Text('Sunny (sample)', style: TextStyle(color: AppColors.muted)),
+              ],
+            ),
+          ),
+        ),
+        SizedBox(width: 12),
+        Expanded(
+          child: _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.directions_bus_rounded, color: AppColors.teal, size: 28),
+                SizedBox(height: 8),
+                Text('Bus 12', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                Text('4 stops away (sample)', style: TextStyle(color: AppColors.muted)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  ];
+}
+
+/// A small achievement badge.
+class _Badge extends StatelessWidget {
+  const _Badge(this.icon, this.text, this.color);
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return RiseIn(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3))],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 18),
+            const SizedBox(width: 6),
+            Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.navy)),
+          ],
+        ),
+      ),
+    );
+  }
+}

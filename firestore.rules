@@ -1,0 +1,87 @@
+rules_version = '2';
+
+// School Platform database rules.
+// - users/{uid}: each person's profile (role and school). Read your own; the owner can read all.
+// - schools/{id}: one document per school. Only the owner (superadmin) can create or change it.
+// - schools/{id}/members/{uid}: the people of that school. Only that school's admin (or the owner) can read or manage them.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Super admin reads activity across all schools (collection-group query).
+    match /{path=**}/activity/{id} {
+      allow read: if signedIn() && myProfile().role == 'superadmin';
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isOwner() {
+      return signedIn() && myProfile().role == 'superadmin';
+    }
+
+    function isAdminOf(schoolId) {
+      return signedIn() && myProfile().role == 'schoolAdmin' && myProfile().schoolId == schoolId;
+    }
+
+    function isMemberOf(schoolId) {
+      return signedIn() && myProfile().schoolId == schoolId;
+    }
+
+    // Roles a school admin is allowed to create for their own school
+    function schoolLoginRole(role) {
+      return role in ['teacher', 'student', 'parent'];
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isOwner());
+      // The owner creates school admins; a school admin creates teachers, students and parents of their own school.
+      allow create: if isOwner() ||
+        (signedIn() && myProfile().role == 'schoolAdmin' &&
+         request.resource.data.schoolId == myProfile().schoolId &&
+         schoolLoginRole(request.resource.data.role));
+      allow update, delete: if isOwner() ||
+        (signedIn() && myProfile().role == 'schoolAdmin' &&
+         resource.data.schoolId == myProfile().schoolId &&
+         schoolLoginRole(resource.data.role));
+    }
+
+    // App errors: anyone using the app can report one; only the owner can read or clear them.
+    match /errorLogs/{id} {
+      allow create: if true;
+      allow read, delete: if isOwner();
+    }
+
+    // Cambridge programs are open to everyone: anyone can register interest, only the owner reads.
+    match /cambridgeInterest/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['program', 'name', 'email', 'phone', 'createdAt']) &&
+        request.resource.data.name is string && request.resource.data.name.size() <= 100 &&
+        request.resource.data.program is string && request.resource.data.program.size() <= 100;
+      allow read, delete: if isOwner();
+    }
+
+    match /schools/{schoolId} {
+      allow read: if isOwner() || isMemberOf(schoolId);
+      allow write: if isOwner();
+
+      // Activity feed: any signed-in person of the school adds their own entries;
+      // only that school's admin (or the owner) reads. Entries cannot be edited or deleted.
+      match /activity/{id} {
+        allow create: if isMemberOf(schoolId) && request.resource.data.uid == request.auth.uid;
+        allow read: if isOwner() || isAdminOf(schoolId);
+      }
+
+      match /members/{uid} {
+        allow read: if isOwner() || isAdminOf(schoolId) || (signedIn() && request.auth.uid == uid);
+        allow create: if isOwner() ||
+          (isAdminOf(schoolId) && schoolLoginRole(request.resource.data.role));
+        allow update, delete: if isOwner() ||
+          (isAdminOf(schoolId) && schoolLoginRole(resource.data.role));
+      }
+    }
+  }
+}

@@ -1,0 +1,285 @@
+import 'package:flutter/material.dart';
+
+import '../services/auth_service.dart';
+import '../theme.dart';
+
+/// Sign-in page for one role. The account must really be that role.
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key, required this.role});
+  final String role;
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  bool _hide = true;
+  String? _error;
+  String? _info;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  final _name = TextEditingController();
+  final _roll = TextEditingController();
+  final _pin = TextEditingController();
+
+  bool get _byRoll => widget.role == Roles.student;
+
+  Future<void> _signIn() async {
+    if (_byRoll) {
+      if (_name.text.trim().isEmpty ||
+          _roll.text.trim().isEmpty ||
+          _pin.text.trim().isEmpty) {
+        setState(
+          () => _error = 'Enter your full name, roll number and PIN.',
+        );
+        return;
+      }
+    } else if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+      setState(() => _error = 'Enter your email and password.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      if (_byRoll) {
+        await AuthService.signInStudent(_name.text, _roll.text, _pin.text);
+      } else {
+        await AuthService.signIn(_email.text, _password.text);
+      }
+      final user = AuthService.user!;
+      final p = await AuthService.loadProfile(user);
+      if (p == null) {
+        await AuthService.signOut();
+        throw 'This login is not set up yet. Please contact your school.';
+      }
+      if (p.role != widget.role) {
+        await AuthService.signOut();
+        throw 'This login is a ${Roles.label(p.role)} login, not ${Roles.label(widget.role)}. Go back and choose ${Roles.label(p.role)}.';
+      }
+      if (mounted) Navigator.of(context).pop();
+    } on SchoolSuspended catch (e) {
+      await AuthService.signOut();
+      if (mounted) setState(() => _error = e.toString());
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e is String ? e : AuthService.friendly(e));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _forgot() async {
+    if (_email.text.trim().isEmpty) {
+      setState(() {
+        _error = 'Type your email above first, then tap Forgot password.';
+        _info = null;
+      });
+      return;
+    }
+    if (!_email.text.contains('@')) {
+      setState(() {
+        _error = 'Login IDs have no reset email. Ask your school admin for a new password.';
+        _info = null;
+      });
+      return;
+    }
+    try {
+      await AuthService.sendReset(_email.text);
+      if (mounted) {
+        setState(() {
+          _error = null;
+          _info = 'If that email has a login, a reset link has been sent. Check your inbox.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = AuthService.friendly(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Roles.label(widget.role);
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [AppColors.navy, AppColors.navy2, AppColors.teal],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned(
+                top: 8,
+                left: 8,
+                child: IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: Colors.white,
+                  ),
+                  tooltip: 'Back',
+                ),
+              ),
+              Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Card(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Icon(
+                              Icons.school,
+                              size: 40,
+                              color: AppColors.teal,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Sign in as $title',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.navy,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'School Platform',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.muted),
+                            ),
+                            const SizedBox(height: 20),
+                            if (_byRoll) ...[
+                              TextField(
+                                controller: _name,
+                                decoration: const InputDecoration(
+                                  labelText: 'Full name',
+                                  prefixIcon: Icon(Icons.person_outline),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _roll,
+                                decoration: const InputDecoration(
+                                  labelText: 'Roll number',
+                                  prefixIcon: Icon(Icons.numbers),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _pin,
+                                obscureText: true,
+                                keyboardType: TextInputType.number,
+                                onSubmitted: (_) => _signIn(),
+                                decoration: const InputDecoration(
+                                  labelText: 'PIN',
+                                  prefixIcon: Icon(Icons.lock_outline),
+                                ),
+                              ),
+                            ] else ...[
+                              TextField(
+                                controller: _email,
+                                keyboardType: TextInputType.emailAddress,
+                                autofillHints: const [AutofillHints.username],
+                                decoration: const InputDecoration(
+                                  labelText: 'Email',
+                                  prefixIcon: Icon(Icons.mail_outline),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _password,
+                                obscureText: _hide,
+                                autofillHints: const [AutofillHints.password],
+                                onSubmitted: (_) => _signIn(),
+                                decoration: InputDecoration(
+                                  labelText: 'Password',
+                                  prefixIcon: const Icon(Icons.lock_outline),
+                                  suffixIcon: IconButton(
+                                    onPressed: () =>
+                                        setState(() => _hide = !_hide),
+                                    icon: Icon(
+                                      _hide
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (_error != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: Text(
+                                  _error!,
+                                  style: const TextStyle(
+                                    color: AppColors.danger,
+                                  ),
+                                ),
+                              ),
+                            if (_info != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: Text(
+                                  _info!,
+                                  style: const TextStyle(
+                                    color: AppColors.navy2,
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: _busy ? null : _signIn,
+                              child: _busy
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Text('Sign in'),
+                            ),
+                            if (!_byRoll)
+                              TextButton(
+                                onPressed: _busy ? null : _forgot,
+                                child: const Text('Forgot password?'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
