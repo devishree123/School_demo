@@ -61,6 +61,12 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  assets:
+    - assets/images/hero_student.png
+    - assets/images/hero_classroom.png
+    - assets/images/welcome_school.png
+    - assets/images/welcome_back_school.png
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

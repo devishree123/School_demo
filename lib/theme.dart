@@ -1,27 +1,131 @@
 import 'package:flutter/material.dart';
 
-/// Sky blue colour theme.
+/// Cinematic color theme: Deep indigo, teal, gold with glassmorphism effects.
 class AppColors {
-  static const navy = Color(0xFF0C4A6E);   // deep sky (headers, dark cards)
-  static const navy2 = Color(0xFF0369A1);  // sky 700
-  static const teal = Color(0xFF0EA5E9);   // sky 500 (main accent)
-  static const teal2 = Color(0xFF38BDF8);  // sky 400
-  static const tealSoft = Color(0xFFE0F2FE); // sky 100
-  static const gold = Color(0xFFF59E0B);   // amber, used for "late" and highlights
-  static const goldSoft = Color(0xFFFEF3C7);
-  static const muted = Color(0xFF516170);
-  static const line = Color(0xFFDCE8F2);
-  static const bg = Color(0xFFF0F9FF);     // sky 50 background
-  static const danger = Color(0xFFDC2626);
+  // Primary gradient stops
+  static const deepIndigo = Color(0xFF0F172A);      // dark base
+  static const indigo = Color(0xFF1A2951);          // primary dark
+  static const teal = Color(0xFF06B6D4);            // vibrant accent
+  static const tealLight = Color(0xFF22D3EE);       // light accent
+  static const gold = Color(0xFFFFB84D);            // warm accent
+  static const goldAccent = Color(0xFFFFA500);      // deep gold
+
+  // Indian cultural colors
+  static const saffron = Color(0xFFFF9933);         // Indian flag color
+  static const indianGreen = Color(0xFF138808);     // Indian flag green
+  static const cream = Color(0xFFFFFBF0);           // soft background
+
+  // Glassmorphic surfaces
+  static const glassLight = Color(0xFFFFFFFF);      // white glass
+  static const glassAccent = Color(0xFF06B6D4);     // teal glass
+
+  // Semantic colors
+  static const success = Color(0xFF10B981);
+  static const warning = Color(0xFFF59E0B);
+  static const danger = Color(0xFFEF4444);
+  static const info = Color(0xFF3B82F6);
+
+  // Text colors
+  static const textPrimary = Color(0xFF0F172A);
+  static const textSecondary = Color(0xFF64748B);
+  static const textOnGlass = Color(0xFFFFFFFF);
+
+  // Backgrounds
+  static const bgDark = Color(0xFF0F172A);
+  static const bgLight = Color(0xFFF8FAFC);
+}
+
+/// Gradient definitions for cinematic effects
+class AppGradients {
+  static const heroGradient = LinearGradient(
+    colors: [
+      AppColors.deepIndigo,
+      AppColors.indigo,
+      Color(0xFF1E40AF),
+    ],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static const accentGradient = LinearGradient(
+    colors: [AppColors.teal, AppColors.tealLight, AppColors.gold],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static const indianGradient = LinearGradient(
+    colors: [AppColors.saffron, Colors.white, AppColors.indianGreen],
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+  );
+
+  static const glassGradient = LinearGradient(
+    colors: [
+      Color(0x80FFFFFF),
+      Color(0x40FFFFFF),
+    ],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+}
+
+/// Typography definitions
+class AppTypography {
+  static const heroTitle = TextStyle(
+    fontSize: 56,
+    fontWeight: FontWeight.w900,
+    color: Colors.white,
+    height: 1.2,
+    letterSpacing: -1,
+  );
+
+  static const heroSubtitle = TextStyle(
+    fontSize: 24,
+    fontWeight: FontWeight.w600,
+    color: Colors.white,
+    height: 1.4,
+  );
+
+  static const cardTitle = TextStyle(
+    fontSize: 22,
+    fontWeight: FontWeight.w800,
+    color: AppColors.textPrimary,
+  );
+
+  static const cardSubtitle = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    color: AppColors.textSecondary,
+  );
+
+  static const featureTitle = TextStyle(
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    color: AppColors.textPrimary,
+  );
+
+  static const featureBody = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w400,
+    color: AppColors.textSecondary,
+    height: 1.5,
+  );
+
+  static const hindi = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+    color: AppColors.saffron,
+    letterSpacing: 0.5,
+  );
 }
 
 ButtonStyle _compactButton() => ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
-      textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-      shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-      visualDensity: VisualDensity.compact,
-    );
+  minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
+  textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+  shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+  visualDensity: VisualDensity.compact,
+);
 
 ThemeData buildTheme() {
   return ThemeData(
@@ -29,23 +133,40 @@ ThemeData buildTheme() {
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.teal,
       primary: AppColors.teal,
-      secondary: AppColors.navy2,
+      secondary: AppColors.gold,
       surface: Colors.white,
+      brightness: Brightness.light,
     ),
-    scaffoldBackgroundColor: AppColors.bg,
+    scaffoldBackgroundColor: AppColors.bgLight,
     appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors.navy,
-      foregroundColor: Colors.white,
+      backgroundColor: Colors.transparent,
+      foregroundColor: AppColors.textPrimary,
       elevation: 0,
       centerTitle: false,
     ),
     navigationBarTheme: const NavigationBarThemeData(
-      indicatorColor: AppColors.tealSoft,
-      height: 64,
+      indicatorColor: AppColors.teal,
+      height: 68,
     ),
-    // Smaller, consistent buttons everywhere
     filledButtonTheme: FilledButtonThemeData(style: _compactButton()),
     outlinedButtonTheme: OutlinedButtonThemeData(style: _compactButton()),
     textButtonTheme: TextButtonThemeData(style: _compactButton()),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: AppColors.glassLight,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: AppColors.teal, width: 1),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0), width: 1),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: AppColors.teal, width: 2),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    ),
   );
 }
