@@ -12,6 +12,7 @@ import '../services/chat_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
+import '../services/meeting_service.dart';
 import '../services/parent_link_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
@@ -1582,34 +1583,179 @@ class _LeavePageState extends State<_LeavePage> {
 
 // ------------------------------------------------------------ 13. BOOK MEETING
 
-class _MeetingPage extends StatelessWidget {
+class _MeetingPage extends StatefulWidget {
   const _MeetingPage();
 
   @override
+  State<_MeetingPage> createState() => _MeetingPageState();
+}
+
+class _MeetingPageState extends State<_MeetingPage> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+  Future<List<ChatContact>>? _teachers;
+  Stream<List<Meeting>>? _mine;
+  ChatContact? _teacher;
+  Stream<List<MeetingSlot>>? _open;
+
+  void _pickTeacher(LinkedChild child, ChatContact? t) => setState(() {
+        _teacher = t;
+        _open = t == null ? null : MeetingService.watchOpenSlots(child.schoolId, t.teacherUid);
+      });
+
+  Future<void> _book(LinkedChild child, MeetingSlot slot) async {
+    final topic = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Book with ${slot.teacherName}?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(slot.when),
+            TextField(controller: topic, maxLength: 300, maxLines: 2, decoration: const InputDecoration(labelText: 'What would you like to discuss?')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Book')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await MeetingService.book(child.schoolId, slot,
+          studentUid: child.uid, studentName: child.name, classId: child.classId, topic: topic.text);
+      ActivityLog.log('Booked a meeting', detail: '${slot.teacherName} · ${slot.when}');
+      if (mounted) _demo(context, 'Meeting requested. ${slot.teacherName} will confirm it.');
+    } catch (e) {
+      if (mounted) _demo(context, 'Could not book this slot. Someone may have just booked it. (${AuthService.friendly(e)})');
+    }
+  }
+
+  Future<void> _cancel(LinkedChild child, Meeting m) async {
+    try {
+      await MeetingService.cancel(child.schoolId, m);
+      ActivityLog.log('Cancelled a meeting', detail: '${m.teacherName} · ${m.when}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    const slots = ['Mon 14 Dec, 10:00 AM', 'Tue 15 Dec, 2:00 PM', 'Thu 17 Dec, 11:30 AM'];
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Book meeting', sub: 'Parent-teacher meeting slots'),
-        ...List.generate(slots.length, (i) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _Card(
-                delayMs: i * 70,
-                child: Row(
-                  children: [
-                    const Icon(Icons.event_available, color: AppColors.teal),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(slots[i], style: const TextStyle(fontWeight: FontWeight.w600))),
-                    FilledButton(
-                      onPressed: () => _demo(context, 'Meeting requested: ${slots[i]} (demo)'),
-                      child: const Text('Book'),
-                    ),
-                  ],
-                ),
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        if (child != null && child.classId.isNotEmpty) {
+          _teachers ??= ChatService.parentContacts(child.schoolId, child.uid, child.name, child.classId);
+          _mine ??= MeetingService.watchForChild(child.schoolId, child.uid);
+        }
+        return ListView(
+          padding: _pad,
+          children: [
+            _Title('Book meeting', sub: child == null ? 'Meet your child\'s teachers' : 'Meet ${child.name}\'s teachers'),
+            if (c.hasError) _Card(child: Text('Could not load: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && child == null)
+              const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+            if (child != null && child.classId.isEmpty)
+              const _Card(child: Text('Your child has no class yet. Please ask the school office.')),
+            if (child != null && child.classId.isNotEmpty) ...[
+              const Text('Your meetings', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy)),
+              const SizedBox(height: 8),
+              StreamBuilder<List<Meeting>>(
+                stream: _mine,
+                builder: (context, snap) {
+                  if (snap.hasError) return _Card(child: Text('Could not load meetings: ${AuthService.friendly(snap.error!)}'));
+                  if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  if (snap.data!.isEmpty) return const _Card(child: Text('No meetings booked yet.'));
+                  return Column(
+                    children: [
+                      for (final m in snap.data!)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _Card(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(m.teacherName, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                                      Text(m.when),
+                                      if (m.teacherNote.isNotEmpty)
+                                        Text('Teacher: ${m.teacherNote}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                                    ],
+                                  ),
+                                ),
+                                Chip(label: Text(m.status[0].toUpperCase() + m.status.substring(1))),
+                                if (m.active)
+                                  IconButton(tooltip: 'Cancel meeting', icon: const Icon(Icons.close), onPressed: () => _cancel(child, m)),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
-            )),
-      ],
+              const SizedBox(height: 16),
+              const Text('Book a new meeting', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy)),
+              const SizedBox(height: 8),
+              FutureBuilder<List<ChatContact>>(
+                future: _teachers,
+                builder: (context, t) {
+                  if (t.hasError) return _Card(child: Text('Could not load teachers: ${AuthService.friendly(t.error!)}'));
+                  if (!t.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  if (t.data!.isEmpty) return const _Card(child: Text('No teachers are assigned to your child\'s class yet.'));
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        initialValue: _teacher?.teacherUid,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Teacher'),
+                        items: [for (final x in t.data!) DropdownMenuItem(value: x.teacherUid, child: Text(x.label))],
+                        onChanged: (v) => _pickTeacher(child, t.data!.where((x) => x.teacherUid == v).firstOrNull),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_open != null)
+                        StreamBuilder<List<MeetingSlot>>(
+                          stream: _open,
+                          builder: (context, snap) {
+                            if (snap.hasError) return _Card(child: Text('Could not load free times: ${AuthService.friendly(snap.error!)}'));
+                            if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+                            if (snap.data!.isEmpty) return _Card(child: Text('${_teacher!.teacherName} has no free times right now. You can send a message instead.'));
+                            return Column(
+                              children: [
+                                for (final sl in snap.data!)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: _Card(
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.event_available, color: AppColors.teal),
+                                          const SizedBox(width: 12),
+                                          Expanded(child: Text(sl.when, style: const TextStyle(fontWeight: FontWeight.w600))),
+                                          FilledButton(onPressed: () => _book(child, sl), child: const Text('Book')),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

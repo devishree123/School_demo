@@ -7,6 +7,7 @@ import '../services/chat_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
+import '../services/meeting_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -35,6 +36,7 @@ const _sections = <_Section>[
   _Section('Message parents', Icons.chat_bubble_outline_rounded),
   _Section('Student reviews', Icons.star_rounded),
   _Section('Leave requests', Icons.beach_access_outlined),
+  _Section('Meetings', Icons.event_available_outlined),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -90,6 +92,8 @@ class _TeacherHomeState extends State<TeacherHome> {
         return const _StudentReviewsPage();
       case 7:
         return const _LeaveRequestsPage();
+      case 8:
+        return const _MeetingsPage();
       default:
         return const _MessageParentsPage();
     }
@@ -1672,6 +1676,241 @@ class _LeaveRequestsPageState extends State<_LeaveRequestsPage> {
           ],
         );
       },
+    );
+  }
+}
+
+// ------------------------------------------------------------ 9. MEETINGS
+
+/// Free slots the teacher offers, and parents' meeting requests to confirm or decline.
+class _MeetingsPage extends StatefulWidget {
+  const _MeetingsPage();
+
+  @override
+  State<_MeetingsPage> createState() => _MeetingsPageState();
+}
+
+String _cap(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+class _MeetingsPageState extends State<_MeetingsPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final Stream<List<MeetingSlot>> _slots = MeetingService.watchMySlots(_schoolId);
+  late final Stream<List<Meeting>> _meetings = MeetingService.watchTeacherMeetings(_schoolId);
+
+  Future<void> _addSlot() async {
+    final now = DateTime.now();
+    DateTime? date = DateTime(now.year, now.month, now.day + 1);
+    TimeOfDay time = const TimeOfDay(hour: 14, minute: 0);
+    var minutes = 15;
+    final place = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Add a free slot'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.event, size: 18),
+                  label: Text('Date: ${MeetingService.dateKey(date!)}'),
+                  onPressed: () async {
+                    final d = await showDatePicker(
+                      context: ctx,
+                      initialDate: date!,
+                      firstDate: DateTime(now.year, now.month, now.day),
+                      lastDate: now.add(const Duration(days: 90)),
+                    );
+                    if (d != null) setD(() => date = d);
+                  },
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.schedule, size: 18),
+                  label: Text('Time: ${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}'),
+                  onPressed: () async {
+                    final t = await showTimePicker(context: ctx, initialTime: time);
+                    if (t != null) setD(() => time = t);
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  initialValue: minutes,
+                  decoration: const InputDecoration(labelText: 'Length'),
+                  items: [for (final m in const [10, 15, 20, 30, 45, 60]) DropdownMenuItem(value: m, child: Text('$m minutes'))],
+                  onChanged: (v) => setD(() => minutes = v ?? minutes),
+                ),
+                TextField(controller: place, maxLength: 100, decoration: const InputDecoration(labelText: 'Place (e.g. Room 8B, or phone)')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add slot')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final hhmm = '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    try {
+      await MeetingService.addSlot(_schoolId, date: date!, time: hhmm, minutes: minutes, place: place.text);
+      ActivityLog.log('Added a meeting slot', detail: '${MeetingService.dateKey(date!)} $hhmm');
+    } catch (e) {
+      if (mounted) _demo(context, e is ArgumentError ? '${e.message}' : AuthService.friendly(e));
+    }
+  }
+
+  Future<void> _decide(Meeting m, bool confirm) async {
+    final note = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(confirm ? 'Confirm meeting?' : 'Decline meeting?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${m.parentName} (parent of ${m.studentName}) · ${m.when}'),
+            TextField(controller: note, maxLength: 300, decoration: const InputDecoration(labelText: 'Note to the parent (optional)')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Back')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(confirm ? 'Confirm' : 'Decline')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await MeetingService.decide(_schoolId, m, confirm: confirm, note: note.text);
+      ActivityLog.log(confirm ? 'Confirmed a meeting' : 'Declined a meeting', detail: '${m.studentName} · ${m.when}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  Future<void> _deleteSlot(MeetingSlot sl) async {
+    try {
+      await MeetingService.deleteSlot(_schoolId, sl.id);
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  Future<void> _cancel(Meeting m) async {
+    try {
+      await MeetingService.cancel(_schoolId, m);
+      ActivityLog.log('Cancelled a meeting', detail: '${m.studentName} · ${m.when}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Meetings', sub: 'Offer free times; parents book them and you confirm'),
+        const Text('Requests', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy)),
+        const SizedBox(height: 8),
+        StreamBuilder<List<Meeting>>(
+          stream: _meetings,
+          builder: (context, snap) {
+            if (snap.hasError) return _Card(child: Text('Could not load meetings: ${AuthService.friendly(snap.error!)}'));
+            if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+            final list = [...snap.data!]..sort((a, b) {
+                final pa = a.status == MeetingService.pending ? 0 : (a.active ? 1 : 2);
+                final pb = b.status == MeetingService.pending ? 0 : (b.active ? 1 : 2);
+                return pa != pb ? pa.compareTo(pb) : '${a.date}${a.time}'.compareTo('${b.date}${b.time}');
+              });
+            if (list.isEmpty) return const _Card(child: Text('No meeting requests yet.'));
+            return Column(
+              children: [
+                for (final m in list)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _Card(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text('${m.parentName} · parent of ${m.studentName}',
+                                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                              ),
+                              Chip(label: Text(_cap(m.status))),
+                            ],
+                          ),
+                          Text(m.when, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          if (m.topic.isNotEmpty) Text('Topic: ${m.topic}', style: const TextStyle(color: AppColors.muted)),
+                          if (m.active)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Wrap(
+                                spacing: 8,
+                                children: [
+                                  if (m.status == MeetingService.pending) ...[
+                                    OutlinedButton(onPressed: () => _decide(m, false), child: const Text('Decline')),
+                                    FilledButton(onPressed: () => _decide(m, true), child: const Text('Confirm')),
+                                  ] else
+                                    OutlinedButton(onPressed: () => _cancel(m), child: const Text('Cancel meeting')),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            const Expanded(child: Text('Your free slots', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy))),
+            FilledButton.icon(onPressed: _addSlot, icon: const Icon(Icons.add, size: 18), label: const Text('Add slot')),
+          ],
+        ),
+        const SizedBox(height: 8),
+        StreamBuilder<List<MeetingSlot>>(
+          stream: _slots,
+          builder: (context, snap) {
+            if (snap.hasError) return _Card(child: Text('Could not load slots: ${AuthService.friendly(snap.error!)}'));
+            if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+            if (snap.data!.isEmpty) return const _Card(child: Text('No upcoming slots. Add times when parents can meet you.'));
+            return Column(
+              children: [
+                for (final sl in snap.data!)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: _Card(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(sl.when, style: const TextStyle(fontWeight: FontWeight.w600))),
+                          Chip(label: Text(sl.booked ? 'Booked' : 'Free')),
+                          if (!sl.booked)
+                            IconButton(
+                              tooltip: 'Remove slot',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => _deleteSlot(sl),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
