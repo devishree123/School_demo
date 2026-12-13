@@ -8,6 +8,7 @@ import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/event_service.dart';
 import '../services/homework_service.dart';
+import '../services/progress_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/events_view.dart';
@@ -79,21 +80,7 @@ class StudentDashboardTab extends StatelessWidget {
               const SizedBox(height: 8),
               const _ClassBadges(),
               const SizedBox(height: 10),
-              Text('Level ${StudentProgress.level} · ${StudentProgress.xp} XP',
-                  style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(
-                  value: StudentProgress.levelProgress,
-                  minHeight: 10,
-                  backgroundColor: Colors.white24,
-                  valueColor: const AlwaysStoppedAnimation(AppColors.gold),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text('${100 - StudentProgress.xp % 100} XP to level ${StudentProgress.level + 1}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              const _MyProgressBar(),
             ],
           ),
         ),
@@ -741,6 +728,67 @@ class _ClassBadgesState extends State<_ClassBadges> {
       },
     );
   }
+}
+
+// ------------------------------------------------------------ PROGRESS (home header)
+
+/// Overall progress from real attendance, homework and published marks, with badges earned.
+class _MyProgressBar extends StatefulWidget {
+  const _MyProgressBar();
+
+  @override
+  State<_MyProgressBar> createState() => _MyProgressBarState();
+}
+
+class _MyProgressBarState extends State<_MyProgressBar> {
+  final _progress = () {
+    final p = AuthService.profile;
+    if (p?.schoolId == null) return Future<Progress?>.value(null);
+    return ProgressService.load(p!.schoolId!, p.uid, _myClassId() ?? '').then<Progress?>((v) => v);
+  }();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Progress?>(
+        future: _progress,
+        builder: (context, snap) {
+          const white = TextStyle(color: Colors.white70, fontWeight: FontWeight.w600);
+          if (snap.connectionState != ConnectionState.done) {
+            return const LinearProgressIndicator(minHeight: 10, backgroundColor: Colors.white24);
+          }
+          final p = snap.data;
+          final parts = [?p?.attendancePct, ?p?.homeworkPct, ?p?.marksPct];
+          if (p == null || parts.isEmpty) {
+            return const Text('Your progress shows here once attendance, homework or marks are added.', style: white);
+          }
+          final overall = parts.reduce((a, b) => a + b) / parts.length;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Overall progress ${overall.round()}% · ${p.badges.length} ${p.badges.length == 1 ? 'badge' : 'badges'}',
+                  style: white),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: overall / 100,
+                  minHeight: 10,
+                  backgroundColor: Colors.white24,
+                  valueColor: const AlwaysStoppedAnimation(AppColors.gold),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (p.attendancePct != null) 'Attendance ${p.attendancePct!.round()}%',
+                  if (p.homeworkPct != null) 'Homework ${p.homeworkPct!.round()}%',
+                  if (p.marksPct != null) 'Marks ${p.marksPct!.round()}%',
+                ].join(' · '),
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ],
+          );
+        },
+      );
 }
 
 // ------------------------------------------------------------ CLASSES
