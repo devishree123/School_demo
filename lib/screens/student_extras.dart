@@ -12,6 +12,7 @@ import '../services/progress_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/events_view.dart';
+import '../widgets/file_chips.dart';
 import '../widgets/tilt_card.dart';
 
 const _pad = EdgeInsets.all(16);
@@ -269,54 +270,108 @@ class StudentHomeworkTab extends StatefulWidget {
 }
 
 class _StudentHomeworkTabState extends State<StudentHomeworkTab> {
+  final _p = AuthService.profile;
+  final _classId = _myClassId();
+  late final Stream<List<Homework>>? _homework =
+      _classId == null || _p?.schoolId == null ? null : HomeworkService.watchClass(_p!.schoolId!, _classId);
+  late final Stream<Map<String, bool>>? _done = _p?.schoolId == null ? null : HomeworkService.watchDone(_p!.schoolId!, _p.uid);
+  bool _showDone = false;
+  final _saving = <String>{};
+
+  Future<void> _tick(Homework h, bool done) async {
+    setState(() => _saving.add(h.id));
+    try {
+      await HomeworkService.setDone(_p!.schoolId!, h, _p.uid, done);
+      ActivityLog.log(done ? 'Finished homework' : 'Marked homework not done', detail: '${h.subject}: ${h.task}');
+      if (done && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Well done! Marked as done.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: ${AuthService.friendly(e)}')));
+    } finally {
+      if (mounted) setState(() => _saving.remove(h.id));
+    }
+  }
+
+  bool _overdue(Homework h) {
+    if (h.dueDate.isEmpty) return false;
+    final d = DateTime.tryParse(h.dueDate);
+    final today = DateTime.now();
+    return d != null && d.isBefore(DateTime(today.year, today.month, today.day));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final done = StudentProgress.doneHomework;
-    return ListView(
-      padding: _pad,
-      children: [
-        _title('Homework', 'Tick it off to earn 20 XP'),
-        ...homework.map((h) {
-          final key = '${h['subject']}: ${h['task']}';
-          final isDone = done.contains(key);
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: TiltCard(
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: isDone,
-                    onChanged: isDone
-                        ? null
-                        : (v) {
-                            setState(() {
-                              done.add(key);
-                              StudentProgress.add(20);
-                            });
-                            ActivityLog.log('Finished homework', detail: key);
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('+20 XP. Well done!')));
-                          },
-                  ),
-                  Expanded(
-                    child: Column(
+    if (_homework == null || _done == null) {
+      return ListView(padding: _pad, children: [
+        _title('Homework'),
+        const Text('Your class is not set yet. Please ask the school office.', style: TextStyle(color: AppColors.muted)),
+      ]);
+    }
+    return StreamBuilder<List<Homework>>(
+      stream: _homework,
+      builder: (context, hw) => StreamBuilder<Map<String, bool>>(
+        stream: _done,
+        builder: (context, d) {
+          final error = hw.error ?? d.error;
+          final doneMap = d.data ?? const <String, bool>{};
+          final all = hw.data ?? const <Homework>[];
+          final todo = [for (final h in all) if (doneMap[h.id] != true) h];
+          final finished = [for (final h in all) if (doneMap[h.id] == true) h];
+          final list = _showDone ? finished : todo;
+          return ListView(
+            padding: _pad,
+            children: [
+              _title('Homework', 'Tick it when you finish. Your teacher and parents see it.'),
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(value: false, label: Text('To do (${todo.length})')),
+                  ButtonSegment(value: true, label: Text('Done (${finished.length})')),
+                ],
+                selected: {_showDone},
+                onSelectionChanged: (v) => setState(() => _showDone = v.first),
+              ),
+              const SizedBox(height: 12),
+              if (error != null) Text('Could not load homework: ${AuthService.friendly(error)}'),
+              if (error == null && (!hw.hasData || !d.hasData)) const LinearProgressIndicator(minHeight: 2),
+              if (hw.hasData && d.hasData && list.isEmpty)
+                Text(_showDone ? 'Nothing finished yet.' : 'No homework to do. Nice!', style: const TextStyle(color: AppColors.muted)),
+              for (final h in list)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TiltCard(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('${h['subject']}', style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700, fontSize: 13)),
-                        Text('${h['task']}',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.navy,
-                                decoration: isDone ? TextDecoration.lineThrough : null)),
-                        Text('Due: ${h['due']}', style: const TextStyle(color: AppColors.muted)),
+                        Checkbox(
+                          value: doneMap[h.id] == true,
+                          onChanged: _saving.contains(h.id) ? null : (v) => _tick(h, v ?? false),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(h.teacherName.isEmpty ? h.subject : '${h.subject} · ${h.teacherName}',
+                                  style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700, fontSize: 13)),
+                              Text(h.task,
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.navy,
+                                      decoration: doneMap[h.id] == true ? TextDecoration.lineThrough : null)),
+                              Text(
+                                'Due: ${h.due}${doneMap[h.id] != true && _overdue(h) ? ' · overdue' : ''}',
+                                style: TextStyle(color: doneMap[h.id] != true && _overdue(h) ? AppColors.danger : AppColors.muted),
+                              ),
+                              FileChips(files: h.attachments),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
+                ),
+            ],
           );
-        }),
-      ],
+        },
+      ),
     );
   }
 }
