@@ -471,6 +471,46 @@ service cloud.firestore {
           (isTeacherIn(schoolId) && resource.data.createdBy == request.auth.uid);
       }
 
+      // ---- Fees and payments ----
+
+      // fees/{feeId}: set by the school admin, for the whole school ("school") or one class.
+      match /fees/{feeId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (resource.data.audience == 'school' && isMemberOf(schoolId)) ||
+          isParentInClass(resource.data.audience) ||
+          (isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == resource.data.audience);
+        allow create, update: if (isOwner() || isAdminOf(schoolId)) &&
+          request.resource.data.keys().hasOnly(['title', 'amount', 'dueDate', 'term', 'audience', 'createdBy', 'createdAt', 'updatedAt']) &&
+          request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120 &&
+          request.resource.data.amount is int && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000 &&
+          request.resource.data.dueDate is string && request.resource.data.dueDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          request.resource.data.term is string && request.resource.data.term.size() <= 40 &&
+          request.resource.data.audience is string && request.resource.data.audience.size() > 0;
+        allow delete: if isOwner() || isAdminOf(schoolId);
+      }
+
+      // feePayments/{feeId}_{studentUid}: the school admin records counter payments (cash, cheque, bank, UPI).
+      // Online (Razorpay) payments are written only by Cloud Functions after verifying the signature;
+      // no app, parent's or admin's, can write method "online". A parent reads only their own child's.
+      match /feePayments/{payId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (resource != null && isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId) ||
+          (resource != null && signedIn() && request.auth.uid == resource.data.studentUid);
+        allow create: if (isOwner() || isAdminOf(schoolId)) &&
+          payId == request.resource.data.feeId + '_' + request.resource.data.studentUid &&
+          request.resource.data.keys().hasOnly(['feeId', 'studentUid', 'classId', 'amount', 'method', 'receiptNo', 'reference',
+                                                'paidAt', 'recordedBy', 'recordedByName']) &&
+          request.resource.data.method in ['cash', 'cheque', 'bank', 'upi'] &&
+          request.resource.data.recordedBy == request.auth.uid &&
+          request.resource.data.paidAt == request.time &&
+          request.resource.data.reference is string && request.resource.data.reference.size() <= 100 &&
+          exists(/databases/$(database)/documents/schools/$(schoolId)/fees/$(request.resource.data.feeId)) &&
+          request.resource.data.amount == get(/databases/$(database)/documents/schools/$(schoolId)/fees/$(request.resource.data.feeId)).data.amount;
+        allow update: if false;
+        // A wrong counter entry can be removed; an online payment can't.
+        allow delete: if (isOwner() || isAdminOf(schoolId)) && resource.data.method != 'online';
+      }
+
       // ---- In-app alerts ----
 
       function notificationOk(d) {

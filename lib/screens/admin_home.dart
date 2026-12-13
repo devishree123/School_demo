@@ -5,6 +5,7 @@ import '../data/mock_data.dart';
 import '../services/auth_service.dart';
 import '../services/class_setup_service.dart';
 import '../services/event_service.dart';
+import '../services/fee_service.dart';
 import '../services/parent_link_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -37,6 +38,7 @@ const _sections = <_Section>[
   _Section('Activity', Icons.timeline_rounded),
   _Section('Classes & teachers', Icons.class_rounded),
   _Section('Events & exams', Icons.event_note_rounded),
+  _Section('Fees', Icons.currency_rupee_rounded),
 ];
 
 // ----- Sample staff data -----
@@ -95,6 +97,8 @@ class _AdminHomeState extends State<AdminHome> {
         return const _ClassesPage();
       case 10:
         return const _EventsPage();
+      case 11:
+        return const _FeesPage();
       default:
         return ActivityFeed(schoolId: AuthService.profile?.schoolId);
     }
@@ -1801,6 +1805,324 @@ class _EventsPageState extends State<_EventsPage> {
           ),
           const SizedBox(height: 12),
           EventList(stream: _stream, schoolId: _schoolId, canDelete: (_) => true),
+        ],
+      );
+}
+
+// ------------------------------------------------------------ FEES
+
+/// The admin sets fees (whole school or one class) and records payments taken at the office.
+class _FeesPage extends StatefulWidget {
+  const _FeesPage();
+
+  @override
+  State<_FeesPage> createState() => _FeesPageState();
+}
+
+class _FeesPageState extends State<_FeesPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final _fees = FeeService.watchAll(_schoolId);
+  FeeItem? _open;
+
+  Future<List<String>> _classIds() async {
+    final c = await AuthService.db.collection('schools').doc(_schoolId).collection('classes').get();
+    return [for (final d in c.docs) d.id]..sort();
+  }
+
+  Future<void> _add() async {
+    final classes = await _classIds();
+    if (!mounted) return;
+    final title = TextEditingController();
+    final amount = TextEditingController();
+    final term = TextEditingController();
+    var audience = FeeService.wholeSchool;
+    var due = DateTime.now().add(const Duration(days: 14));
+    String? error;
+    var saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setS) => AlertDialog(
+          title: const Text('Add fee'),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: title, maxLength: 120, decoration: const InputDecoration(labelText: 'Fee name (e.g. Term 2 tuition)')),
+                TextField(
+                  controller: amount,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Amount (₹)', prefixText: '₹ '),
+                ),
+                TextField(controller: term, maxLength: 40, decoration: const InputDecoration(labelText: 'Term (optional)')),
+                DropdownButtonFormField<String>(
+                  initialValue: audience,
+                  decoration: const InputDecoration(labelText: 'For'),
+                  items: [
+                    const DropdownMenuItem(value: FeeService.wholeSchool, child: Text('Whole school')),
+                    for (final c in classes) DropdownMenuItem(value: c, child: Text(TimetableService.labelFor(c))),
+                  ],
+                  onChanged: (v) => setS(() => audience = v ?? audience),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_today_rounded, size: 18),
+                  label: Text('Due ${EventService.dateKey(due)}'),
+                  onPressed: () async {
+                    final p = await showDatePicker(
+                        context: d, initialDate: due, firstDate: DateTime(2024), lastDate: DateTime.now().add(const Duration(days: 730)));
+                    if (p != null) setS(() => due = p);
+                  },
+                ),
+                if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.red))),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(d), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final amt = int.tryParse(amount.text.trim().replaceAll(',', ''));
+                      if (title.text.trim().isEmpty || amt == null || amt <= 0) {
+                        setS(() => error = 'Enter a fee name and an amount in whole rupees.');
+                        return;
+                      }
+                      setS(() => saving = true);
+                      try {
+                        await FeeService.addFee(_schoolId,
+                            title: title.text, amount: amt, dueDate: EventService.dateKey(due), term: term.text,
+                            audience: audience, allClassIds: classes);
+                        if (d.mounted) Navigator.pop(d);
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          error = 'Could not save: $e';
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving…' : 'Add fee'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _delete(FeeItem f) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Delete fee?'),
+        content: Text('Remove "${f.title}"? Payments already recorded stay on record.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true) await FeeService.deleteFee(_schoolId, f.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_open != null) return _FeeStudents(fee: _open!, onBack: () => setState(() => _open = null));
+    return ListView(
+      padding: _pad,
+      children: [
+        const Text('Fees', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy)),
+        const Text('Parents see these and are alerted. Open a fee to record payments taken at the office.',
+            style: TextStyle(color: AppColors.muted)),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add fee')),
+        ),
+        const SizedBox(height: 12),
+        StreamBuilder<List<FeeItem>>(
+          stream: _fees,
+          builder: (context, snap) {
+            if (snap.hasError) return Text('Could not load fees: ${snap.error}', style: const TextStyle(color: Colors.red));
+            if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+            if (snap.data!.isEmpty) return const Text('No fees added yet.', style: TextStyle(color: AppColors.muted));
+            return Column(
+              children: [
+                for (final f in snap.data!)
+                  Card(
+                    elevation: 0,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: Colors.grey.shade200)),
+                    child: ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.currency_rupee_rounded)),
+                      title: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text([
+                        '₹${f.amount}',
+                        'due ${f.dueDate}',
+                        if (f.term.isNotEmpty) f.term,
+                        f.audience == FeeService.wholeSchool ? 'Whole school' : TimetableService.labelFor(f.audience),
+                      ].join(' · ')),
+                      trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded), onPressed: () => _delete(f)),
+                      onTap: () => setState(() => _open = f),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// One fee: every student it applies to, paid or not, with "Record payment".
+class _FeeStudents extends StatefulWidget {
+  const _FeeStudents({required this.fee, required this.onBack});
+  final FeeItem fee;
+  final VoidCallback onBack;
+
+  @override
+  State<_FeeStudents> createState() => _FeeStudentsState();
+}
+
+class _FeeStudentsState extends State<_FeeStudents> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final _payments = FeeService.watchFeePayments(_schoolId, widget.fee.id);
+
+  /// (studentUid, name, rollNo, classId) for the fee's classes.
+  late final Future<List<(String, String, String, String)>> _students = () async {
+    final col = AuthService.db.collection('schools').doc(_schoolId).collection('classes');
+    final docs = widget.fee.audience == FeeService.wholeSchool
+        ? (await col.get()).docs
+        : [await col.doc(widget.fee.audience).get()];
+    final out = <(String, String, String, String)>[];
+    for (final d in docs) {
+      for (final s in (d.data()?['students'] as List<dynamic>? ?? const [])) {
+        if (s is Map<String, dynamic>) out.add(('${s['uid']}', '${s['name'] ?? ''}', '${s['rollNo'] ?? ''}', d.id));
+      }
+    }
+    out.sort((a, b) => a.$4 == b.$4 ? (int.tryParse(a.$3) ?? 0).compareTo(int.tryParse(b.$3) ?? 0) : a.$4.compareTo(b.$4));
+    return out;
+  }();
+
+  Future<void> _record((String, String, String, String) st) async {
+    var method = 'cash';
+    final ref = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setS) => AlertDialog(
+          title: Text('Record ₹${widget.fee.amount} from ${st.$2}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                decoration: const InputDecoration(labelText: 'Paid by'),
+                items: const [
+                  DropdownMenuItem(value: 'cash', child: Text('Cash')),
+                  DropdownMenuItem(value: 'cheque', child: Text('Cheque')),
+                  DropdownMenuItem(value: 'bank', child: Text('Bank transfer')),
+                  DropdownMenuItem(value: 'upi', child: Text('UPI at office')),
+                ],
+                onChanged: (v) => setS(() => method = v ?? method),
+              ),
+              TextField(controller: ref, maxLength: 100, decoration: const InputDecoration(labelText: 'Reference (cheque no., UTR) optional')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Record payment')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await FeeService.recordCounterPayment(_schoolId, widget.fee,
+          studentUid: st.$1, classId: st.$4, method: method, reference: ref.text);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not record: $e')));
+    }
+  }
+
+  Future<void> _undo((String, String, String, String) st, FeePayment p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Remove payment?'),
+        content: Text('Remove receipt ${p.receiptNo} for ${st.$2}? Only do this if it was entered by mistake.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await FeeService.removePayment(_schoolId, widget.fee.id, st.$1);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not remove: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          Row(children: [
+            IconButton(onPressed: widget.onBack, icon: const Icon(Icons.arrow_back_rounded)),
+            Expanded(
+              child: Text('${widget.fee.title} · ₹${widget.fee.amount}',
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy)),
+            ),
+          ]),
+          FutureBuilder<List<(String, String, String, String)>>(
+            future: _students,
+            builder: (context, st) => StreamBuilder<Map<String, FeePayment>>(
+              stream: _payments,
+              builder: (context, pay) {
+                if (st.hasError || pay.hasError) {
+                  return Text('Could not load: ${st.error ?? pay.error}', style: const TextStyle(color: Colors.red));
+                }
+                if (!st.hasData || !pay.hasData) return const LinearProgressIndicator(minHeight: 2);
+                final students = st.data!;
+                final paid = pay.data!;
+                final count = students.where((s) => paid.containsKey(s.$1)).length;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$count of ${students.length} paid · ₹${count * widget.fee.amount} collected',
+                        style: const TextStyle(color: AppColors.muted)),
+                    const SizedBox(height: 8),
+                    if (students.isEmpty) const Text('No students in this class yet.'),
+                    for (final s in students)
+                      Builder(builder: (context) {
+                        final p = paid[s.$1];
+                        return Card(
+                          elevation: 0,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.shade200)),
+                          child: ListTile(
+                            title: Text(s.$2, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            subtitle: Text(p == null
+                                ? '${TimetableService.labelFor(s.$4)} · Roll ${s.$3} · Not paid'
+                                : '${TimetableService.labelFor(s.$4)} · Paid (${p.method}) · Receipt ${p.receiptNo}'),
+                            trailing: p == null
+                                ? FilledButton(onPressed: () => _record(s), child: const Text('Record payment'))
+                                : (p.method == 'online'
+                                    ? const Chip(label: Text('Paid online'))
+                                    : TextButton(onPressed: () => _undo(s, p), child: const Text('Undo'))),
+                          ),
+                        );
+                      }),
+                  ],
+                );
+              },
+            ),
+          ),
         ],
       );
 }

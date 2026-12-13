@@ -50,3 +50,6 @@ app.*.map.json
 
 # Node packages for the admin scripts
 scripts/node_modules/
+
+# Cloud Functions
+functions/node_modules/

@@ -1,15 +1,16 @@
 ﻿import 'package:flutter/material.dart';
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 
-import '../data/mock_data.dart' hide LeaveRequest;
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/event_service.dart';
+import '../services/fee_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
@@ -429,8 +430,6 @@ class _HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final feesDue = fees.where((f) => f['paid'] == false).fold<int>(0, (a, f) => a + (f['amount'] as int));
-
     return ListView(
       padding: _pad,
       children: [
@@ -488,7 +487,7 @@ class _HomePage extends StatelessWidget {
             _stat(Icons.menu_book_rounded, const Color(0xFFF97316),
                 const _PendingHomework(style: _statStyle), 'Homework pending', 80),
             _stat(Icons.payments_rounded, const Color(0xFFDC2626),
-                CountUp(value: feesDue.toDouble(), format: (v) => '₹${v.round()}', style: _statStyle), 'Fees due', 160),
+                const _FeesDue(style: _statStyle), 'Fees due', 160),
             _stat(Icons.event_note_rounded, const Color(0xFF4F46E5),
                 const _NextExam(style: _statStyle), 'Next exam', 240),
           ],
@@ -1242,6 +1241,37 @@ class _MonthAttendanceState extends State<_MonthAttendance> {
 
 // ------------------------------------------------------------ 7. ONLINE PAYMENT
 
+/// The child's fees with what has been paid, as one stream: (fee, payment or null).
+typedef _FeeLine = (FeeItem fee, FeePayment? paid);
+
+Stream<List<_FeeLine>?> _childFees() async* {
+  final c = await ParentLinkService.myChild();
+  if (c == null) {
+    yield null;
+    return;
+  }
+  Map<String, FeePayment>? paid;
+  List<FeeItem>? fees;
+  final out = StreamController<List<_FeeLine>?>();
+  void emit() {
+    if (paid != null && fees != null) out.add([for (final f in fees!) (f, paid![f.id])]);
+  }
+
+  final s1 = FeeService.watchForClass(c.schoolId, c.classId).listen((v) {
+    fees = v;
+    emit();
+  }, onError: out.addError);
+  final s2 = FeeService.watchStudentPayments(c.schoolId, c.uid).listen((v) {
+    paid = v;
+    emit();
+  }, onError: out.addError);
+  out.onCancel = () async {
+    await s1.cancel();
+    await s2.cancel();
+  };
+  yield* out.stream;
+}
+
 class _PaymentsPage extends StatefulWidget {
   const _PaymentsPage();
 
@@ -1250,59 +1280,148 @@ class _PaymentsPage extends StatefulWidget {
 }
 
 class _PaymentsPageState extends State<_PaymentsPage> {
-  Future<void> _pay(Map<String, Object> f) async {
-    final ok = await showDialog<bool>(
+  final _lines = _childFees();
+
+  Future<void> _pay(FeeItem f) async {
+    await showDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('Pay fee'),
-        content: const Text('Online payment through Razorpay is connected in the build phase. This demo does not charge any money.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Close')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Mark as paid (demo)')),
-        ],
+        title: Text('Pay ₹${f.amount}'),
+        content: const Text(
+            'Online payment is being set up by the school and will open here soon. Until then please pay at the school office; '
+            'the office records it and it shows here as paid with a receipt number.'),
+        actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
       ),
     );
-    if (ok == true) {
-      setState(() => f['paid'] = true);
-      ActivityLog.log('Paid a fee', detail: '${f['name'] ?? f['title'] ?? 'Fee'}');
-    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Online payment', sub: 'Fees for this student'),
-        ...List.generate(fees.length, (i) {
-          final f = fees[i];
-          final paid = f['paid'] == true;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => StreamBuilder<List<_FeeLine>?>(
+        stream: _lines,
+        builder: (context, snap) {
+          final lines = snap.data;
+          final due = [for (final l in lines ?? const <_FeeLine>[]) if (l.$2 == null) l.$1.amount].fold<int>(0, (a, b) => a + b);
+          return ListView(
+            padding: _pad,
+            children: [
+              const _Title('Online payment', sub: 'Fees for this student'),
+              if (snap.hasError) _Card(child: Text('Could not load fees: ${AuthService.friendly(snap.error!)}')),
+              if (!snap.hasData && !snap.hasError) const LinearProgressIndicator(minHeight: 2),
+              if (snap.hasData && lines == null) const _Card(child: Text('Your child is not linked to your login yet.')),
+              if (lines != null && lines.isEmpty) const _Card(child: Text('No fees have been added by the school yet.')),
+              if (lines != null && lines.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(due == 0 ? 'All fees paid. Thank you!' : 'Total due: ₹$due',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                ),
+              for (final (i, l) in (lines ?? const <_FeeLine>[]).indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _Card(
+                    delayMs: i * 70,
+                    child: Row(
                       children: [
-                        Text(f['item'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text('₹${f['amount']}', style: const TextStyle(color: AppColors.muted)),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(l.$1.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              Text(
+                                l.$2 == null
+                                    ? '₹${l.$1.amount} · due ${shortDate(l.$1.dueDate)}${l.$1.term.isEmpty ? '' : ' · ${l.$1.term}'}'
+                                    : '₹${l.$2!.amount} paid (${l.$2!.method}) · Receipt ${l.$2!.receiptNo}',
+                                style: const TextStyle(color: AppColors.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        l.$2 != null
+                            ? const Chip(label: Text('Paid'))
+                            : FilledButton(onPressed: () => _pay(l.$1), child: const Text('Pay')),
                       ],
                     ),
                   ),
-                  paid
-                      ? const Chip(label: Text('Paid'))
-                      : FilledButton(onPressed: () => _pay(f), child: const Text('Pay')),
-                ],
-              ),
+                ),
+            ],
+          );
+        },
+      );
+}
+
+/// Home stat: total fees still due.
+class _FeesDue extends StatefulWidget {
+  const _FeesDue({required this.style});
+  final TextStyle style;
+
+  @override
+  State<_FeesDue> createState() => _FeesDueState();
+}
+
+class _FeesDueState extends State<_FeesDue> {
+  final _lines = _childFees();
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<_FeeLine>?>(
+        stream: _lines,
+        builder: (context, snap) {
+          if (snap.data == null) return Text('—', style: widget.style);
+          final due = [for (final l in snap.data!) if (l.$2 == null) l.$1.amount].fold<int>(0, (a, b) => a + b);
+          return CountUp(value: due.toDouble(), format: (v) => '₹${v.round()}', style: widget.style);
+        },
+      );
+}
+
+/// Home card: how much of the fees is paid.
+class _FeesPaidCard extends StatefulWidget {
+  const _FeesPaidCard();
+
+  @override
+  State<_FeesPaidCard> createState() => _FeesPaidCardState();
+}
+
+class _FeesPaidCardState extends State<_FeesPaidCard> {
+  final _lines = _childFees();
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<_FeeLine>?>(
+        stream: _lines,
+        builder: (context, snap) {
+          final lines = snap.data ?? const <_FeeLine>[];
+          final total = lines.fold<int>(0, (a, l) => a + l.$1.amount);
+          final paid = lines.fold<int>(0, (a, l) => a + (l.$2 == null ? 0 : l.$1.amount));
+          final ratio = total == 0 ? 0.0 : paid / total;
+          return _Card(
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 92,
+                  height: 92,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CircularProgressIndicator(value: ratio, strokeWidth: 9, color: AppColors.teal, backgroundColor: Colors.white),
+                      Text(total == 0 ? '—' : '${(ratio * 100).round()}%',
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Fees paid', style: TextStyle(color: AppColors.muted)),
+                      Text(total == 0 ? 'No fees yet' : '₹$paid of ₹$total',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                    ],
+                  ),
+                ),
+              ],
             ),
           );
-        }),
-      ],
-    );
-  }
+        },
+      );
 }
 
 // ------------------------------------------------------------ 8. TEACHERS
@@ -2363,9 +2482,6 @@ List<Widget> _homeExtras() {
     ['09:45', 'English'],
     ['10:30', 'Science'],
   ];
-  final paid = fees.where((f) => f['paid'] == true).fold<int>(0, (a, f) => a + (f['amount'] as int));
-  final total = fees.fold<int>(0, (a, f) => a + (f['amount'] as int));
-  final ratio = total == 0 ? 0.0 : paid / total;
 
   return [
     const SizedBox(height: 20),
@@ -2423,34 +2539,8 @@ List<Widget> _homeExtras() {
     ),
 
     const SizedBox(height: 20),
-    const _Title('Fees', sub: 'Paid so far this term'),
-    _Card(
-      child: Row(
-        children: [
-          SizedBox(
-            width: 92,
-            height: 92,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                CircularProgressIndicator(value: ratio, strokeWidth: 9, color: AppColors.teal, backgroundColor: Colors.white),
-                Text('${(ratio * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Fees paid', style: TextStyle(color: AppColors.muted)),
-                Text('₹$paid of ₹$total', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
+    const _Title('Fees', sub: 'Paid so far'),
+    const _FeesPaidCard(),
 
     const SizedBox(height: 20),
     const _Title('Achievements'),
