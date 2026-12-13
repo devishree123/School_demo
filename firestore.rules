@@ -338,6 +338,37 @@ service cloud.firestore {
         allow delete: if isOwner() || isAdminOf(schoolId);
       }
 
+      // ---- Student reviews ----
+
+      function reviewOk(d) {
+        return d.keys().hasOnly(['studentUid', 'studentName', 'classId', 'teacherUid', 'teacherName', 'subject',
+                                 'category', 'rating', 'text', 'createdAt', 'updatedAt']) &&
+          d.category in ['Academics', 'Behaviour', 'Participation', 'Homework', 'Other'] &&
+          d.rating is int && d.rating >= 1 && d.rating <= 5 &&
+          d.text is string && d.text.size() > 0 && d.text.size() <= 1000 &&
+          d.subject is string && d.subject.size() <= 100;
+      }
+
+      // studentReviews/{id}: a teacher's review of a student of a class they teach. Only its author (or the admin /
+      // owner) changes or removes it; its student, class and author never change. The child's parents read it.
+      match /studentReviews/{reviewId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && (resource.data.teacherUid == request.auth.uid || teachesClass(resource.data.classId))) ||
+          (isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId) ||
+          (signedIn() && resource.data.studentUid == request.auth.uid);
+        allow create: if reviewOk(request.resource.data) &&
+          isTeacherIn(schoolId) && request.resource.data.teacherUid == request.auth.uid &&
+          teachesClass(request.resource.data.classId) &&
+          request.resource.data.studentUid in get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(request.resource.data.classId)).data.get('studentUids', []);
+        allow update: if reviewOk(request.resource.data) &&
+          request.resource.data.studentUid == resource.data.studentUid &&
+          request.resource.data.classId == resource.data.classId &&
+          request.resource.data.teacherUid == resource.data.teacherUid &&
+          (isOwner() || isAdminOf(schoolId) || (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid));
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
+      }
+
       // ---- Parent-teacher messages ----
 
       // The teacher of the conversation, or a linked parent of its child.

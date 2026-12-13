@@ -13,6 +13,7 @@ import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
 import '../services/parent_link_service.dart';
+import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/chat_view.dart';
@@ -104,6 +105,7 @@ const _sections = <_Section>[
   _Section('Timetable', Icons.schedule_rounded, Color(0xFF65A30D)),
   _Section('Bus tracking', Icons.directions_bus_outlined, Color(0xFF059669)),
   _Section('Progress', Icons.insights_outlined, Color(0xFF9333EA)),
+  _Section('Teacher reviews', Icons.rate_review_outlined, Color(0xFFEAB308)),
 ];
 
 class ParentHome extends StatefulWidget {
@@ -159,6 +161,8 @@ class _ParentHomeState extends State<ParentHome> {
         return const _TimetablePage();
       case 14:
         return const _BusPage();
+      case 16:
+        return const _ReviewsPage();
       default:
         return const _ProgressPage();
     }
@@ -1695,6 +1699,107 @@ class _TimetablePageState extends State<_TimetablePage> {
                 },
               ),
             ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ------------------------------------------------------------ 17. TEACHER REVIEWS
+
+/// What the child's teachers wrote about them.
+class _ReviewsPage extends StatefulWidget {
+  const _ReviewsPage();
+
+  @override
+  State<_ReviewsPage> createState() => _ReviewsPageState();
+}
+
+class _ReviewsPageState extends State<_ReviewsPage> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+  Stream<List<StudentReview>>? _reviews;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        if (child != null) _reviews ??= ReviewService.watchForStudent(child.schoolId, child.uid);
+        return ListView(
+          padding: _pad,
+          children: [
+            _Title('Teacher reviews', sub: child == null ? 'What the teachers say' : 'What the teachers say about ${child.name}'),
+            if (c.hasError) _Card(child: Text('Could not load reviews: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && child == null)
+              const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+            if (child != null)
+              StreamBuilder<List<StudentReview>>(
+                stream: _reviews,
+                builder: (context, snap) {
+                  if (snap.hasError) return _Card(child: Text('Could not load reviews: ${AuthService.friendly(snap.error!)}'));
+                  if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  final list = snap.data!;
+                  if (list.isEmpty) return const _Card(child: Text('No reviews yet. They appear here when a teacher writes one.'));
+                  final avg = list.fold<int>(0, (a, r) => a + r.rating) / list.length;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _Card(
+                        child: Row(
+                          children: [
+                            Text(avg.toStringAsFixed(1), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(children: [
+                                    for (var i = 1; i <= 5; i++)
+                                      Icon(i <= avg.round() ? Icons.star_rounded : Icons.star_outline_rounded, color: AppColors.gold),
+                                  ]),
+                                  Text('Average of ${list.length} review${list.length == 1 ? '' : 's'}', style: const TextStyle(color: AppColors.muted)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      for (var i = 0; i < list.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _Card(
+                            delayMs: i * 60,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text('${list[i].teacherName} · ${list[i].subject}',
+                                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                                    ),
+                                    for (var s = 1; s <= 5; s++)
+                                      Icon(s <= list[i].rating ? Icons.star_rounded : Icons.star_outline_rounded, size: 16, color: AppColors.gold),
+                                  ],
+                                ),
+                                Text(
+                                  '${list[i].category}${list[i].createdAt == null ? '' : ' · ${list[i].createdAt!.day}/${list[i].createdAt!.month}/${list[i].createdAt!.year}'}',
+                                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(list[i].text),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
           ],
         );
       },

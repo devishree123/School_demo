@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart' hide LeaveRequest;
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
@@ -8,6 +7,7 @@ import '../services/chat_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
+import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/chat_view.dart';
@@ -1678,84 +1678,282 @@ class _LeaveRequestsPageState extends State<_LeaveRequestsPage> {
 
 // ------------------------------------------------------------ 7. STUDENT REVIEWS
 
-/// The name the school uses for this teacher in reviews.
-const _teacherReviewName = 'Mr. Ravi (Maths)';
-
-class _StudentReviewsPage extends StatelessWidget {
+class _StudentReviewsPage extends StatefulWidget {
   const _StudentReviewsPage();
 
   @override
-  Widget build(BuildContext context) {
-    final mine = reviews.where((r) => r.targetType == 'Teacher' && r.target == _teacherReviewName).toList();
-    final shown = mine.where((r) => r.approved).toList();
-    final waiting = mine.length - shown.length;
-    final average = shown.isEmpty ? 0 : shown.fold<int>(0, (a, r) => a + r.rating) / shown.length;
+  State<_StudentReviewsPage> createState() => _StudentReviewsPageState();
+}
 
+/// A student the teacher can review, with the subjects the teacher teaches that student's class.
+typedef _Reviewable = ({String uid, String name, String rollNo, String classId, List<String> subjects});
+
+Widget _stars(int n, {double size = 18}) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [for (var i = 1; i <= 5; i++) Icon(i <= n ? Icons.star_rounded : Icons.star_outline_rounded, size: size, color: AppColors.gold)],
+    );
+
+class _StudentReviewsPageState extends State<_StudentReviewsPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final Stream<List<StudentReview>> _mine = ReviewService.watchMine(_schoolId);
+
+  /// The students of every class the teacher teaches.
+  Future<List<_Reviewable>> _students() async {
+    final d = (await AuthService.db.collection('users').doc(AuthService.profile!.uid).get()).data() ?? {};
+    final subjects = <String, List<String>>{};
+    for (final t in (d['teaching'] as List<dynamic>? ?? const [])) {
+      if (t is Map) (subjects['${t['classId']}'] ??= []).add('${t['subject']}');
+    }
+    final inCharge = '${d['classTeacherOf'] ?? ''}';
+    if (inCharge.isNotEmpty) subjects.putIfAbsent(inCharge, () => []);
+    final result = <_Reviewable>[];
+    for (final classId in subjects.keys.toList()..sort()) {
+      for (final s in await AttendanceService.students(_schoolId, classId)) {
+        result.add((uid: s.uid, name: s.name, rollNo: s.rollNo, classId: classId, subjects: subjects[classId]!));
+      }
+    }
+    return result;
+  }
+
+  /// Add (when [existing] is null) or edit a review.
+  Future<void> _write({StudentReview? existing}) async {
+    List<_Reviewable> students = const [];
+    if (existing == null) {
+      try {
+        students = await _students();
+      } catch (e) {
+        if (mounted) _demo(context, AuthService.friendly(e));
+        return;
+      }
+      if (!mounted) return;
+      if (students.isEmpty) {
+        _demo(context, 'No class is assigned to you yet. Please ask the school admin.');
+        return;
+      }
+    }
+    var student = existing == null ? students.first : null;
+    var subject = existing?.subject ?? (student!.subjects.isEmpty ? 'General' : student.subjects.first);
+    var category = existing?.category ?? ReviewService.categories.first;
+    var rating = existing?.rating ?? 4;
+    final text = TextEditingController(text: existing?.text ?? '');
+    String? error;
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final subjects = student == null ? [subject] : (student!.subjects.isEmpty ? ['General'] : student!.subjects);
+          return AlertDialog(
+            title: Text(existing == null ? 'Write a review' : 'Edit review of ${existing.studentName}'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (existing == null)
+                      DropdownButtonFormField<_Reviewable>(
+                        initialValue: student,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Student'),
+                        items: [
+                          for (final s in students)
+                            DropdownMenuItem(value: s, child: Text('${s.name} · ${TimetableService.labelFor(s.classId)}${s.rollNo.isEmpty ? '' : ' · roll ${s.rollNo}'}')),
+                        ],
+                        onChanged: (v) => setD(() {
+                          student = v ?? student;
+                          subject = student!.subjects.isEmpty ? 'General' : student!.subjects.first;
+                        }),
+                      ),
+                    if (existing == null)
+                      DropdownButtonFormField<String>(
+                        key: ValueKey(student?.uid),
+                        initialValue: subject,
+                        decoration: const InputDecoration(labelText: 'Subject'),
+                        items: [for (final x in subjects) DropdownMenuItem(value: x, child: Text(x))],
+                        onChanged: (v) => setD(() => subject = v ?? subject),
+                      ),
+                    DropdownButtonFormField<String>(
+                      initialValue: category,
+                      decoration: const InputDecoration(labelText: 'About'),
+                      items: [for (final c in ReviewService.categories) DropdownMenuItem(value: c, child: Text(c))],
+                      onChanged: (v) => setD(() => category = v ?? category),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Text('Rating  '),
+                        for (var i = 1; i <= 5; i++)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(i <= rating ? Icons.star_rounded : Icons.star_outline_rounded, color: AppColors.gold),
+                            onPressed: () => setD(() => rating = i),
+                          ),
+                      ],
+                    ),
+                    TextField(controller: text, maxLines: 4, maxLength: 1000, decoration: const InputDecoration(labelText: 'Review')),
+                    if (error != null) Text(error!, style: const TextStyle(color: AppColors.danger)),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () {
+                  if (text.text.trim().isEmpty) {
+                    setD(() => error = 'Please write the review.');
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok != true) return;
+    try {
+      if (existing == null) {
+        await ReviewService.add(
+          schoolId: _schoolId,
+          studentUid: student!.uid,
+          studentName: student!.name,
+          classId: student!.classId,
+          subject: subject,
+          category: category,
+          rating: rating,
+          text: text.text,
+        );
+        ActivityLog.log('Wrote a student review', detail: '${student!.name} · $category · $rating stars');
+      } else {
+        await ReviewService.edit(_schoolId, existing.id, category: category, rating: rating, text: text.text);
+        ActivityLog.log('Edited a student review', detail: existing.studentName);
+      }
+      if (mounted) _demo(context, 'Review saved. The parents can see it now.');
+    } catch (e) {
+      if (mounted) _demo(context, e is ArgumentError ? '${e.message}' : AuthService.friendly(e));
+    }
+  }
+
+  Future<void> _delete(StudentReview r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this review?'),
+        content: Text('Your review of ${r.studentName} will be removed for the parents too.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ReviewService.delete(_schoolId, r.id);
+      ActivityLog.log('Deleted a student review', detail: r.studentName);
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return ListView(
       padding: _pad,
       children: [
-        const _Title('Student reviews', sub: 'What students say about your classes'),
-        _Card(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              Column(
-                children: [
-                  Text(average.toStringAsFixed(1),
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.teal)),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: List.generate(
-                      5,
-                      (s) => Icon(s < average.round() ? Icons.star : Icons.star_border, color: AppColors.gold, size: 16),
-                    ),
-                  ),
-                  const Text('Average rating', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                ],
-              ),
-              Column(
-                children: [
-                  Text('${shown.length}',
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                  const Text('Reviews shown', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                ],
-              ),
-              Column(
-                children: [
-                  Text('$waiting',
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFFF59E0B))),
-                  const Text('Waiting for school check', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                ],
-              ),
-            ],
-          ),
+        const _Title('Student reviews', sub: 'Write reviews of your students. Their parents see them.'),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(onPressed: () => _write(), icon: const Icon(Icons.rate_review_outlined, size: 18), label: const Text('Write a review')),
         ),
         const SizedBox(height: 12),
-        ...List.generate(shown.length, (i) {
-          final r = shown[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: List.generate(
-                      5,
-                      (s) => Icon(s < r.rating ? Icons.star : Icons.star_border, color: AppColors.gold, size: 18),
+        StreamBuilder<List<StudentReview>>(
+          stream: _mine,
+          builder: (context, snap) {
+            if (snap.hasError) return _Card(child: Text('Could not load reviews: ${AuthService.friendly(snap.error!)}'));
+            if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+            if (snap.data!.isEmpty) return const _Card(child: Text('You have not written any reviews yet.'));
+            return Column(
+              children: [
+                for (final r in snap.data!)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _Card(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${r.studentName} · ${TimetableService.labelFor(r.classId)}',
+                                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                                Row(children: [_stars(r.rating), const SizedBox(width: 8), Text('${r.subject} · ${r.category}', style: const TextStyle(color: AppColors.muted))]),
+                                const SizedBox(height: 4),
+                                Text(r.text),
+                              ],
+                            ),
+                          ),
+                          IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => _write(existing: r)),
+                          IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(r)),
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text('"${r.comment}"', style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 6),
-                  const Text('Posted by a student (name hidden)', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                ],
-              ),
-            ),
-          );
-        }),
+              ],
+            );
+          },
+        ),
       ],
+    );
+  }
+}
+
+/// The signed-in teacher's most recent student review (for the home page).
+class _LatestReview extends StatelessWidget {
+  const _LatestReview({required this.onOpen});
+  final void Function(int) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final schoolId = AuthService.profile?.schoolId;
+    return _Card(
+      child: schoolId == null
+          ? const Text('No reviews yet.', style: TextStyle(color: AppColors.muted))
+          : StreamBuilder<List<StudentReview>>(
+              stream: ReviewService.watchMine(schoolId),
+              builder: (context, snap) {
+                final r = snap.data?.firstOrNull;
+                if (r == null) {
+                  return Row(
+                    children: [
+                      const Expanded(child: Text('You have not written any reviews yet.', style: TextStyle(color: AppColors.muted))),
+                      TextButton(onPressed: () => onOpen(6), child: const Text('Write one')),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(r.studentName, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                    _stars(r.rating),
+                    const SizedBox(height: 6),
+                    Text('"${r.text}"', maxLines: 3, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 8),
+                    TextButton(onPressed: () => onOpen(6), child: const Text('See all reviews')),
+                  ],
+                );
+              },
+            ),
     );
   }
 }
@@ -1764,7 +1962,6 @@ class _StudentReviewsPage extends StatelessWidget {
 
 /// Everything shown below the stats on the teacher Home. [onOpen] jumps to a section.
 List<Widget> _teacherExtras(BuildContext context, void Function(int) onOpen) {
-  final latest = reviews.where((r) => r.targetType == 'Teacher' && r.target == _teacherReviewName && r.approved).toList();
   final maxMark = _marks.values.fold<int>(1, (a, m) => m > a ? m : a);
 
   return [
@@ -1869,26 +2066,8 @@ List<Widget> _teacherExtras(BuildContext context, void Function(int) onOpen) {
     ),
 
     const SizedBox(height: 20),
-    const _Title('Latest student review', sub: 'Shown after the school check'),
-    _Card(
-      child: latest.isEmpty
-          ? const Text('No approved reviews yet.', style: TextStyle(color: AppColors.muted))
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: List.generate(
-                    5,
-                    (s) => Icon(s < latest.first.rating ? Icons.star : Icons.star_border, color: AppColors.gold, size: 18),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text('"${latest.first.comment}"', style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                TextButton(onPressed: () => onOpen(6), child: const Text('See all reviews')),
-              ],
-            ),
-    ),
+    const _Title('Your latest review', sub: 'What you last wrote about a student'),
+    _LatestReview(onOpen: onOpen),
   ];
 }
 
