@@ -310,7 +310,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 children: [
                   if (!mine)
                     Text(
-                      m.fromName,
+                      switch (m.fromRole) {
+                        'student' => '${m.fromName} (student)',
+                        'parent' => '${m.fromName} (parent)',
+                        _ => m.fromName,
+                      },
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,

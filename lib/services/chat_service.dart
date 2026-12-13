@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'auth_service.dart';
 import 'notification_service.dart';
 
-/// A conversation between a child's parents and one teacher.
+/// A conversation about one child between that child, their parents and one teacher.
 class ChatThread {
   ChatThread({
     required this.id,
@@ -104,17 +104,17 @@ class ChatContact {
   String get threadId => ChatService.threadId(studentUid, teacherUid);
 }
 
-/// Parent-teacher messages.
+/// Messages between a teacher, a student and the student's parents (all three see one conversation).
 ///
 ///   schools/{schoolId}/threads/{studentUid}_{teacherUid}
 ///     { studentUid, studentName, classId, teacherUid, teacherName,
 ///       lastText, lastAt, lastBy, lastRead: {uid: time} }
 ///   schools/{schoolId}/threads/{threadId}/messages/{id}
-///     { from, fromName, fromRole: "teacher" | "parent", text, at }
+///     { from, fromName, fromRole: "teacher" | "parent" | "student", text, at }
 ///
-/// Rules: a teacher talks only with parents of students in a class they teach; a parent only with
-/// teachers of their child's class. Only the teacher and the child's linked parents (and the school
-/// admin) read a conversation. Messages cannot be edited or deleted by them.
+/// Rules: a teacher talks only about students in a class they teach; a parent or the student only with
+/// teachers of the student's class. Only the teacher, the student, the student's linked parents (and the
+/// school admin) read a conversation, so parents always see what is said. Messages cannot be edited or deleted.
 class ChatService {
   static CollectionReference<Map<String, dynamic>> _threads(String schoolId) =>
       AuthService.db.collection('schools').doc(schoolId).collection('threads');
@@ -154,11 +154,16 @@ class ChatService {
     });
     await batch.commit();
     if (me.uid == to.teacherUid) {
-      await NotificationService.toParentOf(schoolId, to.studentUid,
-          type: 'message', title: 'Message from ${me.name}', body: body, section: 'Message teacher');
+      await Future.wait([
+        NotificationService.toParentOf(schoolId, to.studentUid,
+            type: 'message', title: 'Message from ${me.name}', body: body, section: 'Message teacher'),
+        NotificationService.toUser(schoolId, to.studentUid,
+            type: 'message', title: 'Message from ${me.name}', body: body, section: 'Messages'),
+      ]);
     } else {
+      final who = me.uid == to.studentUid ? 'student' : 'parent of ${to.studentName}';
       await NotificationService.toUser(schoolId, to.teacherUid,
-          type: 'message', title: 'Message from ${me.name} (parent of ${to.studentName})', body: body, section: 'Message parents');
+          type: 'message', title: 'Message from ${me.name} ($who)', body: body, section: 'Messages');
     }
   }
 
@@ -211,16 +216,25 @@ class ChatService {
           classId: classId,
           teacherUid: me.uid,
           teacherName: me.name,
-          label: 'Parent of ${s['name']}${'${s['rollNo'] ?? ''}'.isEmpty ? '' : ' (roll ${s['rollNo']})'}',
+          label: '${s['name']} and parent${'${s['rollNo'] ?? ''}'.isEmpty ? '' : ' (roll ${s['rollNo']})'}',
         ));
       }
     }
     return result;
   }
 
+  // ---------------------------------------------------------------- students
+
+  /// Teachers of the signed-in student's class.
+  static Future<List<ChatContact>> studentContacts(String schoolId, String classId) {
+    final me = AuthService.profile;
+    if (me == null) return Future.value(const []);
+    return parentContacts(schoolId, me.uid, me.name, classId);
+  }
+
   // ---------------------------------------------------------------- parents
 
-  /// Conversations about [studentUid] (the parent's child), latest first.
+  /// Conversations about [studentUid] (the parent's child, or the signed-in student), latest first.
   static Stream<List<ChatThread>> watchChildThreads(String schoolId, String studentUid) => _threads(schoolId)
       .where('studentUid', isEqualTo: studentUid)
       .orderBy('lastAt', descending: true)

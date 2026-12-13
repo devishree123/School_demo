@@ -45,7 +45,7 @@ const _sections = <_Section>[
   _Section('Homework', Icons.menu_book_rounded),
   _Section('Marks', Icons.edit_note_rounded),
   _Section('Timetable', Icons.schedule_rounded),
-  _Section('Message parents', Icons.chat_bubble_outline_rounded),
+  _Section('Messages', Icons.chat_bubble_outline_rounded),
   _Section('Student reviews', Icons.star_rounded),
   _Section('Leave requests', Icons.beach_access_outlined),
   _Section('Meetings', Icons.event_available_outlined),
@@ -86,6 +86,7 @@ class _TeacherHomeState extends State<TeacherHome> {
 
   /// Opens a section by its label (used by alerts).
   void _openSection(String label) {
+    if (label == 'Message parents') label = 'Messages'; // older alerts
     final i = _sections.indexWhere((s) => s.label == label);
     if (i >= 0) _go(i);
   }
@@ -1627,13 +1628,13 @@ class _MessageParentsPageState extends State<_MessageParentsPage> {
     return ListView(
       padding: _pad,
       children: [
-        const _Title('Message parents', sub: 'Talk with the parents of your students'),
+        const _Title('Messages', sub: 'Talk with your students and their parents. Parents see every message in their child\'s conversation.'),
         ChatInbox(
           schoolId: _schoolId,
           threads: _threads,
           contacts: () => ChatService.teacherContacts(_schoolId),
-          titleOf: (t) => 'Parent of ${t.studentName} · ${TimetableService.labelFor(t.classId)}',
-          emptyText: 'No conversations yet. Tap "New message" to write to a parent.',
+          titleOf: (t) => '${t.studentName} and parent · ${TimetableService.labelFor(t.classId)}',
+          emptyText: 'No conversations yet. Tap "New message" to write to a student and their parent.',
         ),
       ],
     );
@@ -2303,7 +2304,7 @@ List<Widget> _teacherExtras(BuildContext context, void Function(int) onOpen) {
         _quick(Icons.how_to_reg_rounded, 'Take attendance', const Color(0xFF16A34A), () => onOpen(1)),
         _quick(Icons.menu_book_rounded, 'Post homework', const Color(0xFFF97316), () => onOpen(2)),
         _quick(Icons.edit_note_rounded, 'Enter marks', const Color(0xFF7C3AED), () => onOpen(3)),
-        _quick(Icons.chat_bubble_outline_rounded, 'Message parents', const Color(0xFFDB2777), () => onOpen(5)),
+        _quick(Icons.chat_bubble_outline_rounded, 'Messages', const Color(0xFFDB2777), () => onOpen(5)),
       ],
     ),
 

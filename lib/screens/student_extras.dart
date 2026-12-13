@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
+import '../services/chat_service.dart';
 import '../services/event_service.dart';
 import '../services/focus_service.dart';
 import '../services/homework_service.dart';
@@ -15,6 +16,7 @@ import '../services/quiz_service.dart';
 import '../services/teacher_review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
+import '../widgets/chat_view.dart';
 import '../widgets/events_view.dart';
 import '../widgets/file_chips.dart';
 import '../widgets/tilt_card.dart';
@@ -1934,5 +1936,39 @@ class _StudentInsightsTabState extends State<StudentInsightsTab> {
               ),
           ],
         ),
+      );
+}
+
+// ------------------------------------------------------------ MESSAGES
+
+/// The student's conversations with their teachers. Their parents are in the same conversations.
+class StudentMessagesTab extends StatefulWidget {
+  const StudentMessagesTab({super.key});
+
+  @override
+  State<StudentMessagesTab> createState() => _StudentMessagesTabState();
+}
+
+class _StudentMessagesTabState extends State<StudentMessagesTab> {
+  final _schoolId = AuthService.profile?.schoolId;
+  final _classId = _myClassId();
+  late final _threads = _schoolId == null ? null : ChatService.watchChildThreads(_schoolId, AuthService.profile!.uid);
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          _title('Messages', 'Ask your teachers about lessons and homework. Your parents can see these messages too.'),
+          if (_threads == null || _classId == null)
+            const Text('Your class is not set yet. Please ask the school office.', style: TextStyle(color: AppColors.muted))
+          else
+            ChatInbox(
+              schoolId: _schoolId!,
+              threads: _threads,
+              contacts: () => ChatService.studentContacts(_schoolId, _classId),
+              titleOf: (t) => t.teacherName,
+              emptyText: 'No messages yet. Tap "New message" to write to a teacher.',
+            ),
+        ],
       );
 }

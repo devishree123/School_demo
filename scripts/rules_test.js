@@ -54,6 +54,7 @@ const db = {
   [`schools/${S}/buses/b1`]: { number: 'Bus 1', attendantUid: 't1', studentUids: ['s1'] },
   [`schools/${S}/busLocations/b1`]: { lat: 13, lng: 80, active: true },
   [`schools/${S}/threads/s1_t1`]: { studentUid: 's1', classId: C8, teacherUid: 't1', studentName: 'Asha', teacherName: 'T1' },
+  [`schools/${S}/threads/s1_t1/messages/m0`]: { from: 't1', fromName: 'T1', fromRole: 'teacher', text: 'Hello', at: NOW },
   [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
   [`schools/${S}/focusSessions/fs1`]: { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW },
   [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
@@ -317,7 +318,25 @@ t('feedback cannot carry the student name', 'admin1', 'update', TF, 'DENY', { ..
 t('teacher reads own feedback', 't1', 'get', TF, 'ALLOW');
 t('other teacher cannot read feedback', 't2', 'get', TF, 'DENY');
 t('student cannot write feedback', 's1', 'update', TF, 'DENY', fb, { [TR]: merged(TR, { status: 'approved' }) });
-t('student cannot read the conversation', 's1', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
+t('student reads own conversation', 's1', 'get', `schools/${S}/threads/s1_t1`, 'ALLOW');
+t('other student cannot read the conversation', 's2', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
+t('student reads own conversation messages', 's1', 'get', `schools/${S}/threads/s1_t1/messages/m0`, 'ALLOW');
+t('other student cannot read messages', 's2', 'get', `schools/${S}/threads/s1_t1/messages/m0`, 'DENY');
+const smsg = { from: 's1', fromName: 'Asha', fromRole: 'student', text: 'Can you explain Q3?', at: NOW };
+t('student sends message to own teacher', 's1', 'create', `schools/${S}/threads/s1_t1/messages/m9`, 'ALLOW', smsg);
+t('student cannot pretend to be a parent', 's1', 'create', `schools/${S}/threads/s1_t1/messages/m9`, 'DENY', { ...smsg, fromRole: 'parent' });
+t('other student cannot write in the conversation', 's2', 'create', `schools/${S}/threads/s1_t1/messages/m9`, 'DENY', { ...smsg, from: 's2' });
+const sth = { studentUid: 's1', studentName: 'Asha', classId: C8, teacherUid: 't1', teacherName: 'T1', lastText: 'Hi', lastAt: NOW, lastBy: 's1', lastRead: { s1: NOW } };
+t('conversation id must match student and teacher', 's1', 'create', `schools/${S}/threads/s1_t1x`, 'DENY', sth);
+t('student writes in conversation with own class teacher', 's1', 'update', `schools/${S}/threads/s1_t1`, 'ALLOW', sth);
+t('student cannot start conversation with other class teacher', 's1', 'create', `schools/${S}/threads/s1_t2`, 'DENY', { ...sth, teacherUid: 't2', teacherName: 'T2' });
+t('student cannot start conversation about another student', 's2', 'create', `schools/${S}/threads/s1_t2`, 'DENY', { ...sth, teacherUid: 't2', lastBy: 's2', lastRead: { s2: NOW } });
+const pAlert = (to, from) => ({ toUid: to, toClassId: '', type: 'message', title: 'Message', body: '', section: 'Messages', fromUid: from, fromName: 'X', createdAt: NOW });
+t('teacher alerts own student', 't1', 'create', `schools/${S}/notifications/n8`, 'ALLOW', pAlert('s1', 't1'));
+t('teacher cannot alert student of other class', 't2', 'create', `schools/${S}/notifications/n8`, 'DENY', pAlert('s1', 't2'));
+t('student alerts own teacher', 's1', 'create', `schools/${S}/notifications/n8`, 'ALLOW', pAlert('t1', 's1'));
+t('student cannot alert teacher of other class', 's1', 'create', `schools/${S}/notifications/n8`, 'DENY', pAlert('t2', 's1'));
+t('student cannot alert another student', 's1', 'create', `schools/${S}/notifications/n8`, 'DENY', pAlert('s2', 's1'));
 
 // More student cases: what a student must never do
 t('signed-out cannot read a quiz', null, 'get', Q('q1'), 'DENY');

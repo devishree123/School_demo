@@ -38,6 +38,7 @@ const _studentSections = <_StudentSection>[
   _StudentSection('Review', Icons.rate_review_outlined),
   _StudentSection('Tests', Icons.quiz_outlined),
   _StudentSection('Alerts', Icons.notifications_rounded),
+  _StudentSection('Messages', Icons.chat_bubble_outline_rounded),
 ];
 
 const _alertsTab = 11;
@@ -103,6 +104,7 @@ class _StudentHomeState extends State<StudentHome> {
           AlertList(hub: _hub, onOpen: _openSection),
         ],
       ),
+      const StudentMessagesTab(),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
 

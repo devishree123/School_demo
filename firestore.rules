@@ -725,9 +725,13 @@ service cloud.firestore {
            ((isTeacherIn(schoolId) &&
              get(/databases/$(database)/documents/users/$(request.resource.data.toUid)).data.get('classIds', [])
                .hasAny(myProfile().get('classes', []))) ||
+            (isTeacherIn(schoolId) &&
+             get(/databases/$(database)/documents/users/$(request.resource.data.toUid)).data.get('classId', '') in myProfile().get('classes', [])) ||
             (isParent() &&
              get(/databases/$(database)/documents/users/$(request.resource.data.toUid)).data.get('classes', [])
-               .hasAny(myProfile().get('classIds', []))))));
+               .hasAny(myProfile().get('classIds', []))) ||
+            (myProfile().role == 'student' && myProfile().get('classId', '') != '' &&
+             teachesInClass(request.resource.data.toUid, myProfile().get('classId', ''))))));
         allow delete: if isOwner() || isAdminOf(schoolId) || (signedIn() && resource.data.toUid == request.auth.uid);
       }
 
@@ -738,19 +742,22 @@ service cloud.firestore {
           request.resource.data.keys().hasOnly(['seenAt']);
       }
 
-      // ---- Parent-teacher messages ----
+      // ---- Messages: teacher, student and the student's parents ----
 
-      // The teacher of the conversation, or a linked parent of its child.
+      // The teacher of the conversation, its student, or a linked parent of that student.
       function isThreadMember(t) {
         return (signedIn() && t.teacherUid == request.auth.uid) ||
-          (isParentOf(t.studentUid) && myProfile().schoolId == schoolId);
+          (isParentOf(t.studentUid) && myProfile().schoolId == schoolId) ||
+          (signedIn() && t.studentUid == request.auth.uid && myProfile().role == 'student' && myProfile().schoolId == schoolId);
       }
 
       // May the signed-in person talk about student t.studentUid with teacher t.teacherUid?
       // Teacher: teaches the class and the child is in it. Parent: their child, in that class, and the teacher teaches it.
+      // Student: themselves, in their own class, with a teacher of that class.
       function canChat(t) {
         return t.studentUid in get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(t.classId)).data.get('studentUids', []) &&
           ((isTeacherIn(schoolId) && t.teacherUid == request.auth.uid && teachesClass(t.classId)) ||
+           (t.studentUid == request.auth.uid && isStudentInClass(t.classId) && teachesInClass(t.teacherUid, t.classId)) ||
            (isParentOf(t.studentUid) && myProfile().schoolId == schoolId && t.classId in myProfile().get('classIds', []) &&
             t.classId in get(/databases/$(database)/documents/users/$(t.teacherUid)).data.get('classes', [])));
       }
