@@ -2679,27 +2679,7 @@ List<Widget> _homeExtras() {
 
     const SizedBox(height: 20),
     const _Title('Your teacher'),
-    _Card(
-      child: Row(
-        children: [
-          SizedBox(width: 96, child: _PhotoSlot(id: 'teacher', icon: Icons.person_rounded, height: 96)),
-          const SizedBox(width: 14),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Mr. Ravi · Maths', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
-                SizedBox(height: 6),
-                Text(
-                  '"Keep practising a little every day!"',
-                  style: TextStyle(color: AppColors.muted, fontStyle: FontStyle.italic),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
+    const _HomeTeacher(),
 
     const SizedBox(height: 20),
     const Row(
@@ -2722,6 +2702,76 @@ List<Widget> _homeExtras() {
       ],
     ),
   ];
+}
+
+/// Home "Your teacher": the child's class teacher and the latest note a teacher wrote about the child.
+class _HomeTeacher extends StatefulWidget {
+  const _HomeTeacher();
+
+  @override
+  State<_HomeTeacher> createState() => _HomeTeacherState();
+}
+
+class _HomeTeacherState extends State<_HomeTeacher> {
+  final _child = ParentLinkService.myChild();
+  Future<ClassInfo>? _info;
+  Stream<List<StudentReview>>? _reviews;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<LinkedChild?>(
+        future: _child,
+        builder: (context, c) {
+          final child = c.data;
+          if (child != null && child.classId.isNotEmpty) {
+            _info ??= TimetableService.classInfo(child.schoolId, child.classId);
+          }
+          if (child != null) _reviews ??= ReviewService.watchForStudent(child.schoolId, child.uid);
+          return _Card(
+            child: Row(
+              children: [
+                SizedBox(width: 96, child: _PhotoSlot(id: 'teacher', icon: Icons.person_rounded, height: 96)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FutureBuilder<ClassInfo>(
+                        future: _info,
+                        builder: (context, i) {
+                          final name = i.data?.classTeacherName ?? '';
+                          final text = c.connectionState != ConnectionState.done
+                              ? ''
+                              : child == null
+                                  ? 'Your child is not linked yet'
+                                  : (i.connectionState != ConnectionState.done && _info != null)
+                                      ? ''
+                                      : name.isEmpty
+                                          ? 'Class teacher not set yet'
+                                          : '$name · Class teacher, ${TimetableService.labelFor(child.classId)}';
+                          return Text(text, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy));
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      StreamBuilder<List<StudentReview>>(
+                        stream: _reviews,
+                        builder: (context, r) {
+                          final latest = (r.data ?? const <StudentReview>[]).firstOrNull;
+                          return Text(
+                            latest == null ? 'No notes from teachers yet.' : '"${latest.text}" — ${latest.teacherName}',
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: AppColors.muted, fontStyle: FontStyle.italic),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
 }
 
 /// A small achievement badge.
