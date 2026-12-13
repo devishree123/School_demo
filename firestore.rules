@@ -238,6 +238,67 @@ service cloud.firestore {
         allow delete: if isOwner() || isAdminOf(schoolId);
       }
 
+      // ---- Marks and report cards ----
+
+      function assessmentFieldsOk(d) {
+        return d.keys().hasOnly(['classId', 'subject', 'name', 'term', 'maxMarks', 'date', 'published',
+                                 'teacherUid', 'teacherName', 'createdAt', 'updatedAt']) &&
+          d.classId is string && d.subject is string && d.subject.size() <= 100 &&
+          d.name is string && d.name.size() > 0 && d.name.size() <= 100 &&
+          d.term is string && d.term.size() <= 50 &&
+          d.maxMarks is number && d.maxMarks > 0 && d.maxMarks <= 1000 &&
+          d.date is string && d.date.size() <= 10 && d.published is bool;
+      }
+
+      // assessments/{id}: one test for one class and subject. Created by a teacher of that class;
+      // only that teacher (or the admin / owner) changes it, and its class, subject and teacher never change.
+      // Parents and students of the class see it once published.
+      match /assessments/{aId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && (resource.data.teacherUid == request.auth.uid || teachesClass(resource.data.classId))) ||
+          (resource.data.published == true && (isParentInClass(resource.data.classId) ||
+            (isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == resource.data.classId)));
+        allow create: if assessmentFieldsOk(request.resource.data) && (isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && teachesClass(request.resource.data.classId) &&
+           request.resource.data.teacherUid == request.auth.uid));
+        allow update: if assessmentFieldsOk(request.resource.data) &&
+          request.resource.data.classId == resource.data.classId &&
+          request.resource.data.subject == resource.data.subject &&
+          request.resource.data.teacherUid == resource.data.teacherUid &&
+          (isOwner() || isAdminOf(schoolId) || (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid));
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
+      }
+
+      // marks/{assessmentId}_{studentUid}: one child's mark in one test. Must match its test (class, subject,
+      // term, max, published) and be for a child of that class, between 0 and the test's max.
+      // Only the test's teacher (or the admin / owner) writes it. A parent reads their own child's, once published.
+      match /marks/{markId} {
+        function testAfter() {
+          return getAfter(/databases/$(database)/documents/schools/$(schoolId)/assessments/$(request.resource.data.assessmentId)).data;
+        }
+        function markOk(d) {
+          return d.keys().hasOnly(['assessmentId', 'studentUid', 'classId', 'subject', 'name', 'term', 'marks', 'maxMarks',
+                                   'absent', 'remark', 'published', 'teacherUid', 'updatedAt']) &&
+            markId == d.assessmentId + '_' + d.studentUid &&
+            d.classId == testAfter().classId && d.subject == testAfter().subject && d.term == testAfter().term &&
+            d.maxMarks == testAfter().maxMarks && d.published == testAfter().published &&
+            d.teacherUid == testAfter().teacherUid &&
+            d.studentUid in get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(d.classId)).data.get('studentUids', []) &&
+            d.absent is bool && d.remark is string && d.remark.size() <= 300 &&
+            (d.marks == null || (d.marks is number && d.marks >= 0 && d.marks <= d.maxMarks));
+        }
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && teachesClass(resource.data.classId)) ||
+          (resource.data.published == true &&
+            ((isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId) ||
+             (signedIn() && resource.data.studentUid == request.auth.uid)));
+        allow create, update: if markOk(request.resource.data) &&
+          (isOwner() || isAdminOf(schoolId) || (isTeacherIn(schoolId) && testAfter().teacherUid == request.auth.uid));
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
+      }
+
       match /members/{uid} {
         allow read: if isOwner() || isAdminOf(schoolId) || (signedIn() && request.auth.uid == uid);
         allow create: if noPassword() && (isOwner() ||
