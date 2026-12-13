@@ -13,12 +13,14 @@ import '../services/bus_service.dart';
 import '../services/chat_service.dart';
 import '../services/event_service.dart';
 import '../services/fee_service.dart';
+import '../services/focus_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
 import '../services/meeting_service.dart';
 import '../services/parent_link_service.dart';
 import '../services/progress_service.dart';
+import '../services/quiz_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -2469,6 +2471,8 @@ class _ProgressPageState extends State<_ProgressPage> {
                   _bar('Homework', p.homeworkPct, p.homeworkTotal == 0 ? 'None yet' : '${p.homeworkDone}/${p.homeworkTotal}', 1),
                   _bar('Marks', p.marksPct, p.marksPct == null ? 'No results' : MarksService.grade(p.marksPct!), 2),
                   const SizedBox(height: 10),
+                  const _ChildTestsAndFocus(),
+                  const SizedBox(height: 10),
                   const _Title('Badges'),
                   if (p.badges.isEmpty)
                     const _Card(child: Text('No badges yet. They are earned for full attendance, finishing homework and good marks.'))
@@ -2802,4 +2806,118 @@ class _Badge extends StatelessWidget {
       ),
     );
   }
+}
+
+// ------------------------------------------------------------ CHILD'S ONLINE TESTS AND FOCUS TIME
+
+/// The child's online test scores (when the teacher has results open) and focus time this week.
+class _ChildTestsAndFocus extends StatefulWidget {
+  const _ChildTestsAndFocus();
+
+  @override
+  State<_ChildTestsAndFocus> createState() => _ChildTestsAndFocusState();
+}
+
+typedef _TestRow = ({Quiz quiz, int? score});
+
+class _ChildTestsAndFocusState extends State<_ChildTestsAndFocus> {
+  final _child = ParentLinkService.myChild();
+  Stream<List<FocusSession>>? _focus;
+  Stream<List<_TestRow>>? _tests;
+
+  static Stream<List<_TestRow>> _testRows(LinkedChild c) =>
+      QuizService.watchStudentSubmissions(c.schoolId, c.uid).asyncMap((subs) async {
+        final rows = <_TestRow>[];
+        for (final s in subs.values) {
+          final q = await QuizService.quiz(c.schoolId, s.quizId);
+          if (q == null) continue;
+          final key = q.resultsOpen ? await QuizService.key(c.schoolId, q.id) : null;
+          rows.add((quiz: q, score: key == null ? null : QuizService.score(s.answers, key)));
+        }
+        rows.sort((a, b) => (b.quiz.createdAt ?? DateTime(2000)).compareTo(a.quiz.createdAt ?? DateTime(2000)));
+        return rows;
+      });
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<LinkedChild?>(
+        future: _child,
+        builder: (context, snap) {
+          final c = snap.data;
+          if (c == null) return const SizedBox.shrink();
+          _focus ??= FocusService.watch(c.schoolId, c.uid, FocusService.weekStart());
+          _tests ??= _testRows(c);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              StreamBuilder<List<FocusSession>>(
+                stream: _focus,
+                builder: (context, f) {
+                  final list = f.data ?? const <FocusSession>[];
+                  final mins = list.fold<int>(0, (a, s) => a + s.minutes);
+                  return _Card(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.timer_outlined, color: Color(0xFF7C3AED)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            f.hasError
+                                ? 'Could not load focus time'
+                                : !f.hasData
+                                    ? 'Focus this week: loading...'
+                                    : 'Focus this week: $mins minutes in ${list.length} session${list.length == 1 ? '' : 's'}',
+                            style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              const _Title('Online tests'),
+              StreamBuilder<List<_TestRow>>(
+                stream: _tests,
+                builder: (context, t) {
+                  if (t.hasError) return _Card(child: Text('Could not load tests: ${AuthService.friendly(t.error!)}'));
+                  if (!t.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  if (t.data!.isEmpty) return const _Card(child: Text('No online tests sent yet.'));
+                  return Column(
+                    children: [
+                      for (final r in t.data!)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _Card(
+                            child: Row(
+                              children: [
+                                const Icon(Icons.quiz_outlined, color: AppColors.teal),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(r.quiz.title, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                      Text('${r.quiz.subject} · ${r.quiz.teacherName}', style: const TextStyle(color: AppColors.muted)),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  r.score == null ? 'Result not shared yet' : '${r.score} / ${r.quiz.questions.length}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: r.score == null ? AppColors.muted : AppColors.navy,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      );
 }

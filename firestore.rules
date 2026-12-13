@@ -565,9 +565,11 @@ service cloud.firestore {
       match /focusSessions/{sessionId} {
         allow read: if isOwner() || isAdminOf(schoolId) ||
           (signedIn() && resource.data.studentUid == request.auth.uid) ||
-          (isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId);
+          (isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId) ||
+          (isTeacherIn(schoolId) && teachesClass(resource.data.get('classId', '')));
         allow create: if isMemberOf(schoolId) && myProfile().role == 'student' &&
-          request.resource.data.keys().hasOnly(['studentUid', 'subject', 'minutes', 'at']) &&
+          request.resource.data.keys().hasOnly(['studentUid', 'classId', 'subject', 'minutes', 'at']) &&
+          request.resource.data.get('classId', myProfile().get('classId', '')) == myProfile().get('classId', '') &&
           request.resource.data.studentUid == request.auth.uid &&
           request.resource.data.minutes in [15, 25, 45] &&
           request.resource.data.subject is string && request.resource.data.subject.size() <= 100 &&
@@ -581,6 +583,15 @@ service cloud.firestore {
 
       function isStudentInClass(classId) {
         return isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == classId;
+      }
+
+      // One of the parent's children (up to four) has sent this quiz.
+      function childSubmitted(quizId) {
+        let cs = myProfile().get('childUids', []);
+        return (cs.size() > 0 && exists(/databases/$(database)/documents/schools/$(schoolId)/quizSubmissions/$(quizId + '_' + cs[0]))) ||
+          (cs.size() > 1 && exists(/databases/$(database)/documents/schools/$(schoolId)/quizSubmissions/$(quizId + '_' + cs[1]))) ||
+          (cs.size() > 2 && exists(/databases/$(database)/documents/schools/$(schoolId)/quizSubmissions/$(quizId + '_' + cs[2]))) ||
+          (cs.size() > 3 && exists(/databases/$(database)/documents/schools/$(schoolId)/quizSubmissions/$(quizId + '_' + cs[3])));
       }
 
       function quizPath(quizId) {
@@ -598,7 +609,7 @@ service cloud.firestore {
       match /quizzes/{quizId} {
         allow read: if isOwner() || isAdminOf(schoolId) ||
           (isTeacherIn(schoolId) && (resource.data.teacherUid == request.auth.uid || teachesClass(resource.data.classId))) ||
-          isStudentInClass(resource.data.classId);
+          isStudentInClass(resource.data.classId) || isParentInClass(resource.data.classId);
         allow create: if quizOk(request.resource.data) &&
           request.resource.data.teacherUid == request.auth.uid && request.resource.data.createdAt == request.time &&
           isTeacherIn(schoolId) && teachesClass(request.resource.data.classId) &&
@@ -615,7 +626,8 @@ service cloud.firestore {
           (isTeacherIn(schoolId) && (resource.data.teacherUid == request.auth.uid || teachesClass(resource.data.classId))) ||
           (isStudentInClass(resource.data.classId) &&
            exists(/databases/$(database)/documents/schools/$(schoolId)/quizSubmissions/$(quizId + '_' + request.auth.uid)) &&
-           get(quizPath(quizId)).data.resultsOpen == true);
+           get(quizPath(quizId)).data.resultsOpen == true) ||
+          (isParentInClass(resource.data.classId) && childSubmitted(quizId) && get(quizPath(quizId)).data.resultsOpen == true);
         allow create: if request.resource.data.keys().hasOnly(['classId', 'teacherUid', 'answers']) &&
           request.resource.data.teacherUid == request.auth.uid && isTeacherIn(schoolId) &&
           request.resource.data.answers is list &&

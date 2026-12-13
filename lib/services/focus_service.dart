@@ -19,10 +19,10 @@ class FocusSession {
 
 /// Focus timer sessions.
 ///
-///   schools/{schoolId}/focusSessions/{id}  { studentUid, subject, minutes (15 | 25 | 45), at }
+///   schools/{schoolId}/focusSessions/{id}  { studentUid, classId, subject, minutes (15 | 25 | 45), at }
 ///
 /// Rules: a student saves only their own finished sessions (never edits or deletes them);
-/// the student, their parents and the school admin read them.
+/// the student, their parents, the teachers of their class and the school admin read them.
 class FocusService {
   static const lengths = [15, 25, 45];
 
@@ -31,6 +31,7 @@ class FocusService {
 
   static Future<void> save(String schoolId, String subject, int minutes) => _col(schoolId).add({
         'studentUid': AuthService.profile?.uid ?? '',
+        if ((AuthService.profile?.classId ?? '').isNotEmpty) 'classId': AuthService.profile!.classId,
         'subject': subject,
         'minutes': minutes,
         'at': FieldValue.serverTimestamp(),
@@ -49,4 +50,18 @@ class FocusService {
       .orderBy('at', descending: true)
       .snapshots()
       .map((s) => [for (final d in s.docs) FocusSession.fromMap(d.data())]);
+
+  /// Focus minutes per student of [classId] since [since] (for the class's teachers).
+  static Stream<Map<String, int>> watchClassMinutes(String schoolId, String classId, DateTime since) => _col(schoolId)
+      .where('classId', isEqualTo: classId)
+      .where('at', isGreaterThanOrEqualTo: Timestamp.fromDate(since))
+      .snapshots()
+      .map((s) {
+        final out = <String, int>{};
+        for (final d in s.docs) {
+          final uid = '${d.data()['studentUid'] ?? ''}';
+          out[uid] = (out[uid] ?? 0) + ((d.data()['minutes'] as num?)?.toInt() ?? 0);
+        }
+        return out;
+      });
 }

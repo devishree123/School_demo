@@ -229,6 +229,14 @@
       ]
     },
     {
+      "collectionGroup": "focusSessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "classId", "order": "ASCENDING" },
+        { "fieldPath": "at", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "teacherFeedback",
       "queryScope": "COLLECTION",
       "fields": [

@@ -57,6 +57,7 @@ const db = {
   [`schools/${S}/threads/s1_t1/messages/m0`]: { from: 't1', fromName: 'T1', fromRole: 'teacher', text: 'Hello', at: NOW },
   [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
   [`schools/${S}/focusSessions/fs1`]: { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW },
+  [`schools/${S}/focusSessions/fs3`]: { studentUid: 's1', classId: C8, subject: 'Maths', minutes: 25, at: NOW },
   [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
   [`schools/${S}/notifications/n3`]: { toUid: '', toClassId: 'students-' + C8 },
   [`schools/${S}/studentReviews/r1`]: { studentUid: 's2', classId: C9, teacherUid: 't2', rating: 4, text: 'ok' },
@@ -280,7 +281,6 @@ t('student reads key after submitting (results open)', 's1', 'get', K('q1'), 'AL
 t('student cannot read key when results closed', 's1', 'get', K('q2'), 'DENY');
 t('student cannot read key before submitting', 's1', 'get', K('q3'), 'DENY');
 t('teacher reads key', 't1', 'get', K('q3'), 'ALLOW');
-t('parent cannot read key', 'p1', 'get', K('q1'), 'DENY');
 const sub = { quizId: 'q3', classId: C8, studentUid: 's1', studentName: 'Asha', answers: [0, 1], submittedAt: NOW };
 t('student submits answers', 's1', 'create', SUB('q3_s1'), 'ALLOW', sub);
 t('submission with wrong answer count refused', 's1', 'create', SUB('q3_s1'), 'DENY', { ...sub, answers: [0] });
@@ -378,6 +378,19 @@ t('student cannot read teacher reviews of students', 's1', 'get', `schools/${S}/
 t('student cannot mark another person alerts read', 's1', 'create', `schools/${S}/notificationSeen/s2`, 'DENY', { seenAt: NOW });
 t('student marks own alerts read', 's1', 'create', `schools/${S}/notificationSeen/s1`, 'ALLOW', { seenAt: NOW });
 t('student of other school cannot read this school', 'x1', 'get', `schools/${S}`, 'DENY');
+
+// Parents see test scores; teachers see focus time
+t('teacher reads focus time of own class', 't1', 'get', `schools/${S}/focusSessions/fs3`, 'ALLOW');
+t('teacher of other class cannot read focus time', 't2', 'get', `schools/${S}/focusSessions/fs3`, 'DENY');
+t('teacher cannot read focus saved without a class', 't1', 'get', `schools/${S}/focusSessions/fs1`, 'DENY');
+t('student saves focus with own class', 's1', 'create', `schools/${S}/focusSessions/fs9`, 'ALLOW', { ...focus, classId: C8 });
+t('student cannot save focus under another class', 's1', 'create', `schools/${S}/focusSessions/fs9`, 'DENY', { ...focus, classId: C9 });
+t('parent reads quiz of child class', 'p1', 'get', Q('q1'), 'ALLOW');
+t('parent of other class cannot read quiz', 'p2', 'get', Q('q1'), 'DENY');
+t('parent reads key after child sent it (results open)', 'p1', 'get', K('q1'), 'ALLOW');
+t('parent cannot read key when results closed', 'p1', 'get', K('q2'), 'DENY');
+t('parent cannot read key before child sends it', 'p1', 'get', K('q3'), 'DENY');
+t('parent of other class cannot read key', 'p2', 'get', K('q1'), 'DENY');
 
 // ---------------------------------------------------------------- run
 function token() {

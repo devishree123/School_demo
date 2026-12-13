@@ -190,6 +190,23 @@ class QuizService {
       .snapshots()
       .map((s) => {for (final d in s.docs) '${d.data()['quizId']}': QuizSubmission.fromDoc(d)});
 
+  /// One student's submissions (for their parent), by quiz id.
+  static Stream<Map<String, QuizSubmission>> watchStudentSubmissions(String schoolId, String studentUid) =>
+      _col(schoolId, 'quizSubmissions')
+          .where('studentUid', isEqualTo: studentUid)
+          .snapshots()
+          .map((s) => {for (final d in s.docs) '${d.data()['quizId']}': QuizSubmission.fromDoc(d)});
+
+  /// One quiz, or null if it was deleted or cannot be read.
+  static Future<Quiz?> quiz(String schoolId, String quizId) async {
+    try {
+      final d = await _col(schoolId, 'quizzes').doc(quizId).get();
+      return d.exists ? Quiz.fromDoc(d) : null;
+    } on FirebaseException {
+      return null;
+    }
+  }
+
   static Future<void> submit(String schoolId, Quiz q, List<int> answers) {
     final p = AuthService.profile!;
     return _col(schoolId, 'quizSubmissions').doc('${q.id}_${p.uid}').set({

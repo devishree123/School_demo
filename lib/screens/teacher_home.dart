@@ -10,6 +10,7 @@ import '../services/bus_service.dart';
 import '../services/chat_service.dart';
 import '../services/event_service.dart';
 import '../services/file_service.dart';
+import '../services/focus_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
@@ -2652,9 +2653,12 @@ class _ClassListPageState extends State<_ClassListPage> {
 
   String get _schoolId => AuthService.profile?.schoolId ?? '';
 
+  Stream<Map<String, int>>? _focus;
+
   void _pick(String classId) => setState(() {
         _classId = classId;
         _students = AttendanceService.students(_schoolId, classId);
+        _focus = FocusService.watchClassMinutes(_schoolId, classId, FocusService.weekStart());
       });
 
   @override
@@ -2668,11 +2672,12 @@ class _ClassListPageState extends State<_ClassListPage> {
           if (_classId == null && classes.isNotEmpty) {
             _classId = info.inChargeOf.isNotEmpty ? info.inChargeOf : classes.first;
             _students = AttendanceService.students(_schoolId, _classId!);
+            _focus = FocusService.watchClassMinutes(_schoolId, _classId!, FocusService.weekStart());
           }
           return ListView(
             padding: _pad,
             children: [
-              const _Title('My classes', sub: 'Students in the classes you teach. Tap a student to see their profile.'),
+              const _Title('My classes', sub: 'Students in the classes you teach, with their focus time this week. Tap a student to see their profile.'),
               if (classes.isEmpty) const _Card(child: Text('No classes are assigned to you yet. Please ask the school admin.')),
               if (classes.isNotEmpty)
                 Wrap(
@@ -2696,9 +2701,11 @@ class _ClassListPageState extends State<_ClassListPage> {
                     if (!s.hasData) return const LinearProgressIndicator(minHeight: 2);
                     final list = s.data!;
                     if (list.isEmpty) return const _Card(child: Text('No students in this class yet.'));
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                    return StreamBuilder<Map<String, int>>(
+                      stream: _focus,
+                      builder: (context, f) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                         Text('${list.length} students', style: const TextStyle(color: AppColors.muted)),
                         const SizedBox(height: 8),
                         for (final st in list)
@@ -2713,12 +2720,17 @@ class _ClassListPageState extends State<_ClassListPage> {
                                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.teal)),
                                 ),
                                 title: Text(st.name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                subtitle: Text(
+                                  f.hasError ? 'Focus time not available' : 'Focus this week: ${f.data?[st.uid] ?? 0} min',
+                                  style: const TextStyle(color: AppColors.muted),
+                                ),
                                 trailing: const Icon(Icons.chevron_right_rounded),
                                 onTap: () => _showStudent(context, st, _classId == info.inChargeOf),
                               ),
                             ),
                           ),
-                      ],
+                        ],
+                      ),
                     );
                   },
                 ),
