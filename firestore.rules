@@ -143,12 +143,13 @@ service cloud.firestore {
         allow write: if isOwner() || isAdminOf(schoolId);
       }
 
-      // Class timetables: a student reads only their own class's (users/{uid}.classId); teachers,
-      // parents and the admin of the school read all of them.
+      // Class timetables: a student reads only their own class's (users/{uid}.classId); a parent reads only
+      // their children's classes (users/{uid}.classIds); teachers (for clash checks) and the admin read all.
       // Only the class in-charge (classes/{classId}.classTeacherUid), the school admin or the owner change them.
       match /timetables/{classId} {
-        allow read: if isOwner() ||
-          (isMemberOf(schoolId) && (myProfile().role != 'student' || myProfile().get('classId', '') == classId));
+        allow read: if isOwner() || isAdminOf(schoolId) || isTeacherIn(schoolId) ||
+          (isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == classId) ||
+          isParentInClass(classId);
         allow write: if isOwner() || isAdminOf(schoolId) ||
           (isMemberOf(schoolId) &&
            get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(classId)).data.classTeacherUid == request.auth.uid);

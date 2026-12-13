@@ -10,6 +10,7 @@ import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/homework_service.dart';
 import '../services/parent_link_service.dart';
+import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/motion.dart';
 
@@ -1350,38 +1351,92 @@ class _MeetingPage extends StatelessWidget {
 
 // ------------------------------------------------------------ 14. TIMETABLE
 
-class _TimetablePage extends StatelessWidget {
+class _TimetablePage extends StatefulWidget {
   const _TimetablePage();
 
   @override
+  State<_TimetablePage> createState() => _TimetablePageState();
+}
+
+class _TimetablePageState extends State<_TimetablePage> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+
+  /// Today (Mon to Sat); on Sunday, Monday.
+  String _day = TimetableService.days.contains(TimetableService.today()) ? TimetableService.today() : TimetableService.days.first;
+
+  @override
   Widget build(BuildContext context) {
-    const periods = [
-      ['09:00', 'Maths'],
-      ['09:45', 'English'],
-      ['10:30', 'Science'],
-      ['11:15', 'Break'],
-      ['11:30', 'Social Studies'],
-      ['12:15', 'Computer'],
-    ];
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Timetable', sub: "Today's periods"),
-        ...List.generate(periods.length, (i) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _Card(
-                delayMs: i * 60,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                child: Row(
-                  children: [
-                    Text(periods[i][0], style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
-                    const SizedBox(width: 16),
-                    Expanded(child: Text(periods[i][1], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
-                  ],
-                ),
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        return ListView(
+          padding: _pad,
+          children: [
+            _Title('Timetable', sub: child == null ? 'Class periods' : '${child.name} · ${TimetableService.labelFor(child.classId)}'),
+            if (c.hasError) _Card(child: Text('Could not load the timetable: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && child == null)
+              const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+            if (child != null && child.classId.isEmpty)
+              const _Card(child: Text('Your child has no class yet. Please ask the school office.')),
+            if (child != null && child.classId.isNotEmpty) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final d in TimetableService.days)
+                    ChoiceChip(
+                      label: Text(d == TimetableService.today() ? '$d (today)' : d),
+                      selected: d == _day,
+                      onSelected: (_) => setState(() => _day = d),
+                    ),
+                ],
               ),
-            )),
-      ],
+              const SizedBox(height: 12),
+              StreamBuilder<Map<String, List<Period>>>(
+                stream: TimetableService.watch(child.schoolId, child.classId),
+                builder: (context, snap) {
+                  if (snap.hasError) return _Card(child: Text('Could not load the timetable: ${AuthService.friendly(snap.error!)}'));
+                  if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  final periods = snap.data![_day] ?? const <Period>[];
+                  if (periods.isEmpty) return _Card(child: Text('No periods set for $_day yet.'));
+                  return Column(
+                    children: [
+                      for (var i = 0; i < periods.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _Card(
+                            delayMs: i * 60,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            child: Row(
+                              children: [
+                                Text('${periods[i].start}–${periods[i].end}',
+                                    style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(periods[i].subject,
+                                          style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                      if (periods[i].teacherName.isNotEmpty)
+                                        Text(periods[i].teacherName, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
