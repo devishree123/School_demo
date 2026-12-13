@@ -29,6 +29,7 @@ const db = {
   'users/p1': { role: 'parent', schoolId: S, childUids: ['s1'], classIds: [C8] },
   'users/p2': { role: 'parent', schoolId: S, childUids: ['s2'], classIds: [C9] },
   'users/s1': { role: 'student', schoolId: S, classId: C8, parentUid: 'p1', name: 'Asha' },
+  'users/x1': { role: 'student', schoolId: 'sch2', classId: C8, name: 'Outsider' },
   'users/s2': { role: 'student', schoolId: S, classId: C9, parentUid: 'p2', name: 'Ravi' },
   [`schools/${S}`]: { name: 'ABC' },
   [`schools/${S}/classes/${C8}`]: { classTeacherUid: 't1', studentUids: ['s1'] },
@@ -57,6 +58,8 @@ const db = {
   [`schools/${S}/focusSessions/fs1`]: { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW },
   [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
   [`schools/${S}/notifications/n3`]: { toUid: '', toClassId: 'students-' + C8 },
+  [`schools/${S}/studentReviews/r1`]: { studentUid: 's2', classId: C9, teacherUid: 't2', rating: 4, text: 'ok' },
+  [`schools/${S}/activity/a1`]: { uid: 't1', action: 'x' },
   [`schools/${S}/quizzes/q1`]: { classId: C8, subject: 'Maths', title: 'Q1', questions: [{ q: '1+1', options: ['1', '2'] }], resultsOpen: true, teacherUid: 't1', teacherName: 'T1' },
   [`schools/${S}/quizzes/q2`]: { classId: C8, subject: 'Maths', title: 'Q2', questions: [{ q: '2+2', options: ['4', '5'] }], resultsOpen: false, teacherUid: 't1', teacherName: 'T1' },
   [`schools/${S}/quizzes/q3`]: { classId: C8, subject: 'Maths', title: 'Q3', questions: [{ q: '3+3', options: ['6', '7'] }, { q: '1+0', options: ['1', '0'] }], resultsOpen: true, teacherUid: 't1', teacherName: 'T1' },
@@ -315,6 +318,47 @@ t('teacher reads own feedback', 't1', 'get', TF, 'ALLOW');
 t('other teacher cannot read feedback', 't2', 'get', TF, 'DENY');
 t('student cannot write feedback', 's1', 'update', TF, 'DENY', fb, { [TR]: merged(TR, { status: 'approved' }) });
 t('student cannot read the conversation', 's1', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
+
+// More student cases: what a student must never do
+t('signed-out cannot read a quiz', null, 'get', Q('q1'), 'DENY');
+t('student cannot change own role', 's1', 'update', 'users/s1', 'DENY', merged('users/s1', { role: 'teacher' }));
+t('student cannot create a login', 's1', 'create', 'users/new1', 'DENY', { role: 'student', schoolId: S });
+t('student cannot change the school', 's1', 'update', `schools/${S}`, 'DENY', { name: 'Hacked' });
+t('student cannot read parent records', 's1', 'get', 'parents/p1', 'DENY');
+t('student cannot read error logs', 's1', 'get', 'errorLogs/x1', 'DENY');
+t('student cannot read activity feed', 's1', 'get', `schools/${S}/activity/a1`, 'DENY');
+t('student logs own activity', 's1', 'create', `schools/${S}/activity/a9`, 'ALLOW', { uid: 's1', action: 'Opened Homework' });
+t('student cannot log activity as someone else', 's1', 'create', `schools/${S}/activity/a9`, 'DENY', { uid: 't1', action: 'x' });
+t('student cannot change the timetable', 's1', 'update', `schools/${S}/timetables/${C8}`, 'DENY', { days: { Monday: [] } });
+t('student cannot change own class', 's1', 'update', `schools/${S}/classes/${C8}`, 'DENY', merged(`schools/${S}/classes/${C8}`, { studentUids: ['s1', 's2'] }));
+t('student cannot tick another student homework', 's2', 'create', `schools/${S}/homeworkStatus/hw1_s1`, 'DENY', { ...st, by: 's2' });
+t('student cannot tick homework of other class', 's2', 'create', `schools/${S}/homeworkStatus/hw1_s2`, 'DENY', { ...st, studentUid: 's2', by: 's2' });
+t('student cannot change homework', 's1', 'update', `schools/${S}/homework/hw1`, 'DENY', merged(`schools/${S}/homework/hw1`, { task: 'none' }));
+t('student cannot read another student mark', 's2', 'get', `schools/${S}/marks/a1_s1`, 'DENY');
+t('student cannot publish marks', 's1', 'update', `schools/${S}/assessments/a2`, 'DENY', merged(`schools/${S}/assessments/a2`, { published: true }));
+t('student cannot change attendance month', 's1', 'update', `schools/${S}/studentAttendance/s1_2026-12`, 'DENY', merged(`schools/${S}/studentAttendance/s1_2026-12`, { days: { 7: 'Present', 8: 'Present' } }));
+t('student cannot add an event', 's1', 'create', `schools/${S}/events/e9`, 'DENY', { kind: 'event', title: 'Holiday', date: '2026-12-20', time: '', subject: '', description: '', audience: C8, createdBy: 's1', createdByName: 'Asha', createdAt: NOW, updatedAt: NOW });
+t('student cannot delete an event', 's1', 'delete', `schools/${S}/events/e2`, 'DENY');
+t('student cannot record a fee payment', 's1', 'create', `schools/${S}/feePayments/f1_s9`, 'DENY', { feeId: 'f1', studentUid: 's1', classId: C8, amount: 5000, method: 'cash' });
+t('student cannot read another fee payment', 's1', 'get', `schools/${S}/feePayments/f2_s2`, 'DENY');
+t('student cannot read fee orders', 's1', 'get', `schools/${S}/feeOrders/o1`, 'DENY');
+t('student cannot move the bus', 's1', 'update', `schools/${S}/busLocations/b1`, 'DENY', { lat: 1, lng: 1, active: true });
+t('student cannot change a bus', 's1', 'update', `schools/${S}/buses/b1`, 'DENY', merged(`schools/${S}/buses/b1`, { studentUids: [] }));
+t('student cannot request leave', 's1', 'create', `schools/${S}/leaveRequests/l9`, 'DENY', { ...db[`schools/${S}/leaveRequests/l1`], parentUid: 's1' });
+t('student cannot read leave requests', 's2', 'get', `schools/${S}/leaveRequests/l1`, 'DENY');
+t('student cannot read another student focus', 's2', 'get', `schools/${S}/focusSessions/fs1`, 'DENY');
+t('student cannot read another student quiz answers', 's2', 'get', SUB('q1_s1'), 'DENY');
+t('student reads own quiz answers', 's1', 'get', SUB('q1_s1'), 'ALLOW');
+t('student cannot change a quiz', 's1', 'update', Q('q2'), 'DENY', merged(Q('q2'), { resultsOpen: true }));
+t('student cannot write an answer key', 's1', 'create', K('q9'), 'DENY', { classId: C8, teacherUid: 's1', answers: [0] }, { [Q('q9')]: { ...quiz, teacherUid: 's1' } });
+t('student cannot read teacher feedback', 's1', 'get', TF, 'DENY');
+t('student deletes own review', 's1', 'delete', TR, 'ALLOW');
+t('student cannot read another person alert', 's1', 'get', `schools/${S}/notifications/n1`, 'DENY');
+t('student cannot delete class alert', 's1', 'delete', `schools/${S}/notifications/n3`, 'DENY');
+t('student cannot read teacher reviews of students', 's1', 'get', `schools/${S}/studentReviews/r1`, 'DENY');
+t('student cannot mark another person alerts read', 's1', 'create', `schools/${S}/notificationSeen/s2`, 'DENY', { seenAt: NOW });
+t('student marks own alerts read', 's1', 'create', `schools/${S}/notificationSeen/s1`, 'ALLOW', { seenAt: NOW });
+t('student of other school cannot read this school', 'x1', 'get', `schools/${S}`, 'DENY');
 
 // ---------------------------------------------------------------- run
 function token() {
