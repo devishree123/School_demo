@@ -36,10 +36,10 @@ class SchoolApp extends StatelessWidget {
       theme: buildTheme(),
       // Use the full width on laptops and desktops, capped so content stays readable.
       builder: (context, child) => Container(
-        color: const Color(0xFFD6EAF8),
+        color: AppColors.bgLight,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
+            constraints: const BoxConstraints(maxWidth: 1600),
             child: Stack(
               fit: StackFit.expand,
               children: [

@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../data/mock_data.dart';
 import '../services/activity_log.dart';
 import '../services/auth_service.dart';
+import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/tilt_card.dart';
 
@@ -72,7 +74,9 @@ class StudentDashboardTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('$greeting, $name', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
+              const _ClassBadges(),
+              const SizedBox(height: 10),
               Text('Level ${StudentProgress.level} · ${StudentProgress.xp} XP',
                   style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
@@ -102,20 +106,9 @@ class StudentDashboardTab extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        _title("Today's classes"),
-        ..._timetableToday.map((p) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: TiltCard(
-                child: Row(
-                  children: [
-                    Text(p[0], style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 16),
-                    Expanded(child: Text(p[1], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
-                    Text(p[2], style: const TextStyle(color: AppColors.muted)),
-                  ],
-                ),
-              ),
-            )),
+        _title("Today's classes",
+            _myClassId() == null ? null : '${TimetableService.labelFor(_myClassId()!)} · ${TimetableService.today()}'),
+        const _TodayClasses(),
         const SizedBox(height: 8),
         _title('Notices'),
         ..._notices.map((n) => Padding(
@@ -143,12 +136,6 @@ class StudentDashboardTab extends StatelessWidget {
   }
 }
 
-const _timetableToday = [
-  ['09:00', 'Maths', 'Mr. Ravi'],
-  ['10:30', 'Science', 'Mr. Kumar'],
-  ['12:15', 'English', 'Ms. Anita'],
-  ['14:00', 'Social Studies', 'Ms. Priya'],
-];
 
 const _notices = [
   'Annual sports day on 12 Dec: wear your house colours.',
@@ -291,28 +278,125 @@ class StudentMarksTab extends StatelessWidget {
 
 // ------------------------------------------------------------ TIMETABLE
 
-class StudentTimetableTab extends StatelessWidget {
-  const StudentTimetableTab({super.key});
+/// The student's class id ("class-8-B"), from their class and section; null if not set.
+String? _myClassId() {
+  final p = AuthService.profile;
+  if (p == null || p.schoolId == null || (p.className ?? '').trim().isEmpty || (p.section ?? '').trim().isEmpty) return null;
+  return TimetableService.classIdFor(p.className!, p.section!);
+}
+
+Widget _periodCard(Period p, {bool now = false}) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TiltCard(
+        child: Row(
+          children: [
+            SizedBox(
+              width: 104,
+              child: Text('${p.start} – ${p.end}', style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+            ),
+            Expanded(child: Text(p.subject, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy))),
+            if (now)
+              Container(
+                margin: const EdgeInsets.only(right: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: AppColors.teal, borderRadius: BorderRadius.circular(10)),
+                child: const Text('NOW', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+              ),
+            Text(p.teacherName, style: const TextStyle(color: AppColors.muted)),
+          ],
+        ),
+      ),
+    );
+
+bool _isNow(Period p) {
+  final t = TimeOfDay.now();
+  final hm = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  return hm.compareTo(p.start) >= 0 && hm.compareTo(p.end) < 0;
+}
+
+/// Today's periods from the live timetable (used on the student home page).
+class _TodayClasses extends StatelessWidget {
+  const _TodayClasses();
 
   @override
   Widget build(BuildContext context) {
+    final classId = _myClassId();
+    if (classId == null) return const Text('Your class is not set yet.', style: TextStyle(color: AppColors.muted));
+    final today = TimetableService.today();
+    return StreamBuilder<Map<String, List<Period>>>(
+      stream: TimetableService.watch(AuthService.profile!.schoolId!, classId),
+      builder: (context, snap) {
+        if (snap.hasError) return Text(AuthService.friendly(snap.error!));
+        if (!snap.hasData) return const LinearProgressIndicator();
+        final periods = snap.data![today] ?? const <Period>[];
+        if (periods.isEmpty) {
+          return const Text('No classes in the timetable for today.', style: TextStyle(color: AppColors.muted));
+        }
+        final isToday = DateTime.now().weekday <= TimetableService.days.length;
+        return Column(children: [for (final p in periods) _periodCard(p, now: isToday && _isNow(p))]);
+      },
+    );
+  }
+}
+
+/// The whole week's timetable, as set by the class's teachers.
+class StudentTimetableTab extends StatefulWidget {
+  const StudentTimetableTab({super.key});
+
+  @override
+  State<StudentTimetableTab> createState() => _StudentTimetableTabState();
+}
+
+class _StudentTimetableTabState extends State<StudentTimetableTab> {
+  String _day = TimetableService.today();
+
+  @override
+  Widget build(BuildContext context) {
+    final classId = _myClassId();
     return ListView(
       padding: _pad,
       children: [
-        _title('Timetable', 'Your classes today'),
-        ..._timetableToday.map((p) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: TiltCard(
-                child: Row(
-                  children: [
-                    Text(p[0], style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 16),
-                    Expanded(child: Text(p[1], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
-                    Text(p[2], style: const TextStyle(color: AppColors.muted)),
-                  ],
-                ),
-              ),
-            )),
+        _title('Timetable', classId == null ? 'Your class is not set yet' : '${TimetableService.labelFor(classId)} · set by your teachers'),
+        if (classId == null)
+          const Text('Ask your school to add your class and section.', style: TextStyle(color: AppColors.muted))
+        else
+          StreamBuilder<Map<String, List<Period>>>(
+            stream: TimetableService.watch(AuthService.profile!.schoolId!, classId),
+            builder: (context, snap) {
+              if (snap.hasError) return Text(AuthService.friendly(snap.error!));
+              if (!snap.hasData) return const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
+              final week = snap.data!;
+              final periods = week[_day] ?? const <Period>[];
+              final isToday = _day == TimetableService.today() && DateTime.now().weekday <= TimetableService.days.length;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final d in TimetableService.days)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(d == TimetableService.today() ? '$d · today' : d),
+                              selected: d == _day,
+                              onSelected: (_) => setState(() => _day = d),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (week.values.every((l) => l.isEmpty))
+                    const Text('Your teachers have not published a timetable yet.', style: TextStyle(color: AppColors.muted))
+                  else if (periods.isEmpty)
+                    Text('No classes on $_day.', style: const TextStyle(color: AppColors.muted)),
+                  for (final p in periods) _periodCard(p, now: isToday && _isNow(p)),
+                ],
+              );
+            },
+          ),
         const SizedBox(height: 8),
         _title('Exams coming up'),
         ...examPlanner.map((e) => Padding(
@@ -453,6 +537,57 @@ class _StudentFocusTabState extends State<StudentFocusTab> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Class, section, roll number and class in-charge of the signed-in student (from users/{uid}).
+class _ClassBadges extends StatelessWidget {
+  const _ClassBadges();
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = AuthService.profile?.uid;
+    if (uid == null) return const SizedBox.shrink();
+    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      future: AuthService.db.collection('users').doc(uid).get(),
+      builder: (context, snap) {
+        final d = snap.data?.data() ?? const <String, dynamic>{};
+        final p = AuthService.profile!;
+        final className = '${d['className'] ?? p.className ?? ''}'.trim();
+        final section = '${d['section'] ?? p.section ?? ''}'.trim();
+        final chips = <(IconData, String)>[
+          if (className.isNotEmpty) (Icons.class_rounded, section.isEmpty ? className : '$className · Section $section'),
+          if ('${d['rollNo'] ?? ''}'.isNotEmpty) (Icons.badge_rounded, 'Roll ${d['rollNo']}'),
+          if ('${d['classTeacherName'] ?? ''}'.isNotEmpty) (Icons.verified_user_rounded, 'Class in-charge: ${d['classTeacherName']}'),
+        ];
+        if (chips.isEmpty) {
+          return const Text('Class not set yet', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600));
+        }
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final c in chips)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(c.$1, color: Colors.white, size: 15),
+                    const SizedBox(width: 6),
+                    Text(c.$2, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

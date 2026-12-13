@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../data/mock_data.dart';
 import '../services/activity_log.dart';
+import '../services/attendance_service.dart';
+import '../services/auth_service.dart';
+import '../services/homework_service.dart';
+import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/motion.dart';
 
@@ -29,12 +33,9 @@ const _sections = <_Section>[
 ];
 
 // ----- Sample class data (replace with the real backend) -----
-const _className = 'Class 8 B';
-const _subject = 'Maths';
 
 const _students = ['Sample Student', 'Student 2', 'Student 3', 'Student 4', 'Student 5', 'Student 6'];
 
-final Map<String, bool> _present = {for (final s in _students) s: true};
 
 final Map<String, int> _marks = {
   'Sample Student': 84,
@@ -44,16 +45,6 @@ final Map<String, int> _marks = {
   'Student 5': 79,
   'Student 6': 88,
 };
-
-final List<Map<String, String>> _homework = [
-  {'task': 'Chapter 4: exercises 4.1 to 4.3', 'due': 'Tomorrow'},
-];
-
-const _timetable = [
-  ['09:00', 'Maths · Class 8 B'],
-  ['10:30', 'Maths · Class 7 A'],
-  ['12:15', 'Maths · Class 8 C'],
-];
 
 void _demo(BuildContext context, String text) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -190,10 +181,10 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
-          const CircleAvatar(
+          CircleAvatar(
             radius: 20,
             backgroundColor: AppColors.navy2,
-            child: Text('T', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+            child: Text(_initial(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
           ),
         ],
       ),
@@ -306,7 +297,6 @@ class _TeacherDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final presentCount = _present.values.where((v) => v).length;
     return ListView(
       padding: _pad,
       children: [
@@ -319,27 +309,7 @@ class _TeacherDashboard extends StatelessWidget {
                 gradient: const LinearGradient(colors: [AppColors.teal, AppColors.navy2], begin: Alignment.topLeft, end: Alignment.bottomRight),
                 boxShadow: [BoxShadow(color: AppColors.navy2.withValues(alpha: 0.30), blurRadius: 20, offset: const Offset(0, 10))],
               ),
-              child: const Row(
-                children: [
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: AppColors.gold,
-                    child: Text('T', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-                  ),
-                  SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Good morning,', style: TextStyle(color: Colors.white70, fontSize: 14)),
-                        Text('Teacher', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                        SizedBox(height: 2),
-                        Text('$_subject · $_className', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              child: const _TeacherHeader(),
             ),
           ),
         ),
@@ -353,13 +323,13 @@ class _TeacherDashboard extends StatelessWidget {
           childAspectRatio: 2.0,
           children: [
             _stat(Icons.how_to_reg_rounded, const Color(0xFF16A34A),
-                CountUp(value: presentCount.toDouble(), format: (v) => '${v.round()}/${_present.length}', style: _statStyle), 'Students present today', 0),
+                const _TodayAttendance(style: _statStyle), 'Present today (your class)', 0),
             _stat(Icons.menu_book_rounded, const Color(0xFFF97316),
-                CountUp(value: _homework.length.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Homework posted', 80),
+                const _HomeworkCount(style: _statStyle), 'Homework posted', 80),
             _stat(Icons.edit_note_rounded, const Color(0xFF7C3AED),
                 CountUp(value: _marks.length.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Students with marks', 160),
             _stat(Icons.schedule_rounded, const Color(0xFF0891B2),
-                const Text('09:00', style: _statStyle), 'Next class', 240),
+                const _NextClass(style: _statStyle), 'Next class today', 240),
           ],
         ),
         ..._teacherExtras(context, onOpen),
@@ -396,6 +366,8 @@ class _TeacherDashboard extends StatelessWidget {
 
 // ------------------------------------------------------------ 2. CLASS ATTENDANCE
 
+/// Only the class in-charge sees their class's students here and marks attendance.
+/// It is saved per day; other teachers see a short note instead.
 class _ClassAttendancePage extends StatefulWidget {
   const _ClassAttendancePage();
 
@@ -404,13 +376,137 @@ class _ClassAttendancePage extends StatefulWidget {
 }
 
 class _ClassAttendancePageState extends State<_ClassAttendancePage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  bool _loading = true;
+  String? _error;
+  String _classId = '';
+  List<ClassStudent> _students = [];
+  DateTime _day = DateTime.now();
+  Map<String, bool> _present = {};
+  bool _savedBefore = false;
+  bool _dirty = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    try {
+      final t = await TimetableService.teacherInfo();
+      if (t.inChargeOf.isEmpty) {
+        if (mounted) setState(() => _loading = false);
+        return;
+      }
+      _classId = t.inChargeOf;
+      _students = await AttendanceService.students(_schoolId, _classId);
+      await _loadDay();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = AuthService.friendly(e);
+        });
+      }
+    }
+  }
+
+  Future<void> _loadDay() async {
+    setState(() => _loading = true);
+    final saved = await AttendanceService.load(_schoolId, _classId, _day);
+    if (!mounted) return;
+    setState(() {
+      _savedBefore = saved != null;
+      _present = {for (final s in _students) s.uid: saved?[s.uid] ?? true};
+      _dirty = false;
+      _loading = false;
+    });
+  }
+
+  Future<void> _pickDay() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: now.subtract(const Duration(days: 60)),
+      lastDate: now,
+    );
+    if (d == null) return;
+    _day = d;
+    await _loadDay();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await AttendanceService.save(_schoolId, _classId, _day, _students, _present);
+      final absent = _students.where((s) => _present[s.uid] == false).map((s) => s.name).toList();
+      ActivityLog.log('Saved attendance',
+          detail: '${TimetableService.labelFor(_classId)} · ${AttendanceService.dateKey(_day)} · '
+              '${absent.isEmpty ? 'all present' : 'absent: ${absent.join(', ')}'}');
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _dirty = false;
+        _savedBefore = true;
+      });
+      _demo(context, 'Attendance saved for ${AttendanceService.dateKey(_day)}');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _demo(context, AuthService.friendly(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final present = _present.values.where((v) => v).length;
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) return ListView(padding: _pad, children: [_Card(child: Text(_error!))]);
+    if (_classId.isEmpty) {
+      return ListView(
+        padding: _pad,
+        children: const [
+          _Title('Class attendance'),
+          _Card(
+            child: Row(
+              children: [
+                Icon(Icons.lock_rounded, color: AppColors.navy),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text('Only a class in-charge marks attendance. You are not the in-charge of a class.',
+                      style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.navy)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    final present = _students.where((s) => _present[s.uid] != false).length;
+    final isToday = AttendanceService.dateKey(_day) == AttendanceService.dateKey(DateTime.now());
     return ListView(
       padding: _pad,
       children: [
-        _Title('Class attendance', sub: '$_className · today'),
+        _Title('Class attendance', sub: '${TimetableService.labelFor(_classId)} · you are the class in-charge'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _pickDay,
+              icon: const Icon(Icons.calendar_month_rounded),
+              label: Text(isToday ? 'Today · ${AttendanceService.dateKey(_day)}' : AttendanceService.dateKey(_day)),
+            ),
+            Chip(
+              avatar: Icon(_savedBefore ? Icons.cloud_done_rounded : Icons.cloud_off_rounded, size: 18),
+              label: Text(_dirty ? 'Changes not saved' : (_savedBefore ? 'Saved' : 'Not taken yet')),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         _Card(
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -420,35 +516,57 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
                 const Text('Present', style: TextStyle(fontSize: 12, color: AppColors.muted)),
               ]),
               Column(children: [
-                Text('${_present.length - present}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.danger)),
+                Text('${_students.length - present}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.danger)),
                 const Text('Absent', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              ]),
+              Column(children: [
+                Text('${_students.length}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                const Text('Students', style: TextStyle(fontSize: 12, color: AppColors.muted)),
               ]),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        ...List.generate(_students.length, (i) {
-          final name = _students[i];
-          final here = _present[name]!;
-          return Padding(
+        if (_students.isEmpty) const _Card(child: Text('No students in this class yet.')),
+        for (var i = 0; i < _students.length; i++)
+          Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: _Card(
-              delayMs: i * 60,
+              delayMs: i * 50,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 10),
                 activeThumbColor: AppColors.teal,
-                title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
-                subtitle: Text(here ? 'Present' : 'Absent', style: TextStyle(color: here ? AppColors.teal : AppColors.danger)),
-                value: here,
-                onChanged: (v) {
-                  setState(() => _present[name] = v);
-                  ActivityLog.log('Marked ${v ? 'present' : 'absent'}', detail: '$name · $_className');
-                },
+                secondary: CircleAvatar(
+                  backgroundColor: Colors.white,
+                  child: Text(_students[i].rollNo, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.teal)),
+                ),
+                title: Text(_students[i].name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                subtitle: Text(
+                  _present[_students[i].uid] != false ? 'Present' : 'Absent',
+                  style: TextStyle(color: _present[_students[i].uid] != false ? AppColors.teal : AppColors.danger),
+                ),
+                value: _present[_students[i].uid] != false,
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() {
+                          _present[_students[i].uid] = v;
+                          _dirty = true;
+                        }),
               ),
             ),
-          );
-        }),
+          ),
+        if (_students.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: _saving || (!_dirty && _savedBefore) ? null : _save,
+              icon: _saving
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.save_rounded),
+              label: Text(_savedBefore ? 'Save changes' : 'Save attendance'),
+            ),
+          ),
       ],
     );
   }
@@ -464,30 +582,130 @@ class _HomeworkPage extends StatefulWidget {
 }
 
 class _HomeworkPageState extends State<_HomeworkPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+
+  /// The classes and subjects this teacher teaches (users/{uid}.teaching, set by the teacher setup).
+  List<({String classId, String subject})> _teaching = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTeaching();
+  }
+
+  Future<void> _loadTeaching() async {
+    try {
+      final d = (await AuthService.db.collection('users').doc(AuthService.profile!.uid).get()).data() ?? {};
+      final list = [
+        for (final t in (d['teaching'] as List<dynamic>? ?? const []))
+          if (t is Map) (classId: '${t['classId'] ?? ''}', subject: '${t['subject'] ?? ''}'),
+      ]..sort((a, b) => '${a.classId}${a.subject}'.compareTo('${b.classId}${b.subject}'));
+      if (mounted) setState(() => _teaching = list);
+    } catch (e) {
+      if (mounted) setState(() => _error = AuthService.friendly(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  static String _fmtDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
   Future<void> _post() async {
+    if (_teaching.isEmpty) {
+      _demo(context, 'No class is assigned to you yet. Please ask the school admin.');
+      return;
+    }
     final task = TextEditingController();
-    final due = TextEditingController();
+    var target = _teaching.first;
+    DateTime? dueDate;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Post homework'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<({String classId, String subject})>(
+                  initialValue: target,
+                  decoration: const InputDecoration(labelText: 'Class and subject'),
+                  items: [
+                    for (final t in _teaching)
+                      DropdownMenuItem(value: t, child: Text('${t.subject} · ${TimetableService.labelFor(t.classId)}')),
+                  ],
+                  onChanged: (v) => setD(() => target = v ?? target),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: task, maxLines: 3, maxLength: 2000, decoration: const InputDecoration(labelText: 'Task')),
+                Row(
+                  children: [
+                    Expanded(child: Text(dueDate == null ? 'Due date: not set' : 'Due: ${_fmtDate(dueDate!)}')),
+                    TextButton.icon(
+                      icon: const Icon(Icons.event, size: 18),
+                      label: const Text('Pick date'),
+                      onPressed: () async {
+                        final now = DateTime.now();
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: now.add(const Duration(days: 1)),
+                          firstDate: DateTime(now.year, now.month, now.day),
+                          lastDate: now.add(const Duration(days: 365)),
+                        );
+                        if (d != null) setD(() => dueDate = d);
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Post')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || task.text.trim().isEmpty) return;
+    try {
+      await HomeworkService.post(
+        schoolId: _schoolId,
+        classId: target.classId,
+        subject: target.subject,
+        task: task.text.trim(),
+        dueDate: dueDate,
+      );
+      ActivityLog.log('Posted homework',
+          detail: '${target.subject} · ${TimetableService.labelFor(target.classId)}: ${task.text.trim()}');
+      if (mounted) _demo(context, 'Homework posted to ${TimetableService.labelFor(target.classId)}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  Future<void> _delete(Homework h) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Post homework'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: task, maxLines: 2, decoration: const InputDecoration(labelText: 'Task')),
-            const SizedBox(height: 8),
-            TextField(controller: due, decoration: const InputDecoration(labelText: 'Due (for example, Friday)')),
-          ],
-        ),
+        title: const Text('Remove homework?'),
+        content: Text('"${h.task}" will be removed for ${TimetableService.labelFor(h.classId)}.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Post')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
         ],
       ),
     );
-    if (ok == true && task.text.trim().isNotEmpty) {
-      setState(() => _homework.insert(0, {'task': task.text.trim(), 'due': due.text.trim().isEmpty ? 'Not set' : due.text.trim()}));
-      ActivityLog.log('Posted homework', detail: '${task.text.trim()} · due ${due.text.trim().isEmpty ? 'not set' : due.text.trim()}');
+    if (ok != true) return;
+    try {
+      await HomeworkService.delete(_schoolId, h.id);
+      ActivityLog.log('Removed homework', detail: '${h.subject}: ${h.task}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
     }
   }
 
@@ -497,43 +715,91 @@ class _HomeworkPageState extends State<_HomeworkPage> {
       padding: _pad,
       children: [
         const _Title('Homework', sub: 'Posted to parents and students'),
+        if (_error != null) _Card(child: Text('Could not load your classes: $_error')),
+        if (!_loading && _error == null && _teaching.isEmpty)
+          const _Card(child: Text('No class is assigned to you yet, so you cannot post homework. Please ask the school admin.')),
         Align(
           alignment: Alignment.centerRight,
           child: FilledButton.icon(
-            onPressed: _post,
+            onPressed: _loading ? null : _post,
             icon: const Icon(Icons.add, size: 18),
             label: const Text('Post homework'),
           ),
         ),
         const SizedBox(height: 12),
-        ...List.generate(_homework.length, (i) {
-          final h = _homework[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 60,
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    backgroundColor: Colors.white,
-                    child: Icon(Icons.menu_book_rounded, color: Color(0xFFF97316), size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(h['task']!, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
-                        Text('Due: ${h['due']}', style: const TextStyle(color: AppColors.muted)),
-                      ],
+        StreamBuilder<List<Homework>>(
+          stream: HomeworkService.watchMine(_schoolId),
+          builder: (context, snap) {
+            if (snap.hasError) return _Card(child: Text('Could not load homework: ${AuthService.friendly(snap.error!)}'));
+            if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+            final list = snap.data!;
+            if (list.isEmpty) return const _Card(child: Text('You have not posted any homework yet.'));
+            return Column(
+              children: [
+                for (var i = 0; i < list.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _Card(
+                      delayMs: i * 60,
+                      child: Row(
+                        children: [
+                          const CircleAvatar(
+                            backgroundColor: Colors.white,
+                            child: Icon(Icons.menu_book_rounded, color: Color(0xFFF97316), size: 18),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${list[i].subject} · ${TimetableService.labelFor(list[i].classId)}',
+                                    style: const TextStyle(color: Color(0xFFF97316), fontWeight: FontWeight.w700, fontSize: 13)),
+                                Text(list[i].task, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                Text('Due: ${list[i].due}', style: const TextStyle(color: AppColors.muted)),
+                                FutureBuilder<({int done, int total})>(
+                                  future: HomeworkService.progress(_schoolId, list[i].id, list[i].classId),
+                                  builder: (context, p) => Text(
+                                    p.hasData ? '${p.data!.done} of ${p.data!.total} children done' : ' ',
+                                    style: const TextStyle(color: AppColors.teal, fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove',
+                            icon: const Icon(Icons.delete_outline, color: AppColors.muted),
+                            onPressed: () => _delete(list[i]),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
-              ),
-            ),
-          );
-        }),
+              ],
+            );
+          },
+        ),
       ],
+    );
+  }
+}
+
+/// How much homework the signed-in teacher has posted (for the home page).
+class _HomeworkCount extends StatelessWidget {
+  const _HomeworkCount({required this.style});
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId == null) return Text('0', style: style);
+    return StreamBuilder<List<Homework>>(
+      stream: HomeworkService.watchMine(schoolId),
+      builder: (context, snap) => CountUp(
+        value: (snap.data?.length ?? 0).toDouble(),
+        format: (v) => '${v.round()}',
+        style: style,
+      ),
     );
   }
 }
@@ -599,32 +865,337 @@ class _MarksPageState extends State<_MarksPage> {
 
 // ------------------------------------------------------------ 5. TIMETABLE
 
-class _TimetablePage extends StatelessWidget {
+/// Teachers see the timetables of the classes they teach. Only a class's in-charge can change it;
+/// students of that class see it straight away on their Timetable page.
+class _TimetablePage extends StatefulWidget {
   const _TimetablePage();
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Timetable', sub: 'Your classes today'),
-        ...List.generate(_timetable.length, (i) {
-          final p = _timetable[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 60,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Row(
+  State<_TimetablePage> createState() => _TimetablePageState();
+}
+
+class _TimetablePageState extends State<_TimetablePage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  String get _myUid => AuthService.profile?.uid ?? '';
+  List<String> _classes = [];
+  String _inChargeOf = '';
+  String? _classId;
+  ClassInfo? _info;
+  String _day = TimetableService.today();
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    TimetableService.teacherInfo().then((t) {
+      if (!mounted) return;
+      final classes = [...t.classes];
+      if (t.inChargeOf.isNotEmpty && !classes.contains(t.inChargeOf)) classes.insert(0, t.inChargeOf);
+      setState(() {
+        _classes = classes;
+        _inChargeOf = t.inChargeOf;
+        _loading = false;
+      });
+      final first = t.inChargeOf.isNotEmpty ? t.inChargeOf : (classes.isEmpty ? null : classes.first);
+      if (first != null) _open(first);
+    }).catchError((_) {
+      if (mounted) setState(() => _loading = false);
+    });
+  }
+
+  Future<void> _open(String classId) async {
+    setState(() {
+      _classId = classId;
+      _info = null;
+    });
+    try {
+      final info = await TimetableService.classInfo(_schoolId, classId);
+      if (mounted && _classId == classId) setState(() => _info = info);
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  bool get _canEdit => _info != null && _info!.classTeacherUid == _myUid;
+
+  String _fmt(TimeOfDay t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  TimeOfDay _parse(String s, TimeOfDay fallback) {
+    final p = s.split(':');
+    if (p.length != 2) return fallback;
+    return TimeOfDay(hour: int.tryParse(p[0]) ?? fallback.hour, minute: int.tryParse(p[1]) ?? fallback.minute);
+  }
+
+  /// Add a new period ([index] null) or edit an existing one.
+  Future<void> _editPeriod(List<Period> periods, {int? index}) async {
+    final info = _info!;
+    final old = index == null ? null : periods[index];
+    var start = _parse(old?.start ?? (periods.isEmpty ? '09:00' : periods.last.end), const TimeOfDay(hour: 9, minute: 0));
+    var end = _parse(old?.end ?? '', TimeOfDay(hour: (start.hour + (start.minute + 45) ~/ 60) % 24, minute: (start.minute + 45) % 60));
+    String? subject = old != null && info.subjectNames.contains(old.subject) ? old.subject : null;
+    String? teacherUid = subject == null ? null : old?.teacherUid;
+    if (subject != null && !info.teachersFor(subject).any((t) => t.teacherUid == teacherUid)) teacherUid = null;
+    String? error;
+    bool busy = false;
+    final others = [...periods];
+    if (index != null) others.removeAt(index);
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final teachers = subject == null ? const <({String subject, String teacherName, String teacherUid})>[] : info.teachersFor(subject!);
+          Widget timeButton(String label, TimeOfDay value, ValueChanged<TimeOfDay> onPick) => Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.schedule_rounded, size: 18),
+                  label: Text('$label  ${_fmt(value)}'),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final t = await showTimePicker(context: ctx, initialTime: value);
+                          if (t != null) setD(() => onPick(t));
+                        },
+                ),
+              );
+
+          Future<void> save() async {
+            if (subject == null || teacherUid == null) {
+              setD(() => error = 'Choose the subject and the teacher.');
+              return;
+            }
+            if (_fmt(end).compareTo(_fmt(start)) <= 0) {
+              setD(() => error = 'The end time must be after the start time.');
+              return;
+            }
+            final t = teachers.firstWhere((x) => x.teacherUid == teacherUid);
+            final p = Period(start: _fmt(start), end: _fmt(end), subject: subject!, teacherName: t.teacherName, teacherUid: t.teacherUid);
+            setD(() {
+              busy = true;
+              error = null;
+            });
+            try {
+              final problem = await TimetableService.clash(_schoolId, _classId!, _day, p, others);
+              if (problem != null) {
+                setD(() {
+                  busy = false;
+                  error = problem;
+                });
+                return;
+              }
+              final next = [...others, p]..sort((a, b) => a.start.compareTo(b.start));
+              await TimetableService.saveDay(_schoolId, _classId!, _day, next);
+              ActivityLog.log('Updated timetable', detail: '${TimetableService.labelFor(_classId!)} · $_day · ${p.start} ${p.subject}');
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) _demo(context, 'Saved ${p.subject} (${p.teacherName}) at ${p.start} on $_day');
+            } catch (e) {
+              setD(() {
+                busy = false;
+                error = AuthService.friendly(e);
+              });
+            }
+          }
+
+          return AlertDialog(
+            title: Text('${index == null ? 'Add' : 'Edit'} period · ${TimetableService.labelFor(_classId!)} · $_day'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(p[0], style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 16),
-                  Expanded(child: Text(p[1], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
+                  Row(children: [
+                    timeButton('From', start, (t) => start = t),
+                    const SizedBox(width: 8),
+                    timeButton('To', end, (t) => end = t),
+                  ]),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: subject,
+                    decoration: const InputDecoration(labelText: 'Subject'),
+                    items: [for (final s in info.subjectNames) DropdownMenuItem(value: s, child: Text(s))],
+                    onChanged: busy
+                        ? null
+                        : (v) => setD(() {
+                              subject = v;
+                              final list = v == null ? const [] : info.teachersFor(v);
+                              // only one teacher for the subject: pick them straight away
+                              teacherUid = list.length == 1 ? list.first.teacherUid : null;
+                              error = null;
+                            }),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(subject), // rebuild when the subject changes
+                    initialValue: teacherUid,
+                    decoration: InputDecoration(
+                      labelText: 'Teacher',
+                      helperText: subject == null ? 'Choose a subject first' : 'Teachers of $subject',
+                    ),
+                    items: [for (final t in teachers) DropdownMenuItem(value: t.teacherUid, child: Text(t.teacherName))],
+                    onChanged: busy || subject == null ? null : (v) => setD(() => teacherUid = v),
+                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(error!, style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
+                    ),
                 ],
               ),
             ),
+            actions: [
+              TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: busy ? null : save,
+                child: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Save'),
+              ),
+            ],
           );
-        }),
+        },
+      ),
+    );
+  }
+
+  Future<void> _delete(List<Period> periods, int index) async {
+    final p = periods[index];
+    final next = [...periods]..removeAt(index);
+    try {
+      await TimetableService.saveDay(_schoolId, _classId!, _day, next);
+      ActivityLog.log('Updated timetable', detail: '${TimetableService.labelFor(_classId!)} · $_day · removed ${p.start} ${p.subject}');
+      if (mounted) _demo(context, 'Removed ${p.subject} at ${p.start} on $_day');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    final classId = _classId;
+    final info = _info;
+    return ListView(
+      padding: _pad,
+      children: [
+        const _Title('Timetable', sub: 'The class in-charge sets the timetable. Students of the class see it straight away.'),
+        if (_classes.isEmpty)
+          const _Card(child: Text('You are not linked to a class yet. Please ask your school admin.'))
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final c in _classes)
+                ChoiceChip(
+                  avatar: c == _inChargeOf ? const Icon(Icons.verified_user_rounded, size: 18) : null,
+                  label: Text(c == _inChargeOf ? '${TimetableService.labelFor(c)} · in-charge' : TimetableService.labelFor(c)),
+                  selected: c == classId,
+                  onSelected: (_) => _open(c),
+                ),
+            ],
+          ),
+        const SizedBox(height: 12),
+        if (classId != null && info == null) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
+        if (classId != null && info != null) ...[
+          _Card(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(_canEdit ? Icons.edit_calendar_rounded : Icons.lock_rounded, color: AppColors.navy),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    _canEdit
+                        ? 'You are the class in-charge of ${TimetableService.labelFor(classId)}. You can edit this timetable.'
+                        : 'View only. ${info.classTeacherName.isEmpty ? 'The class in-charge' : info.classTeacherName} (class in-charge) edits the ${TimetableService.labelFor(classId)} timetable.',
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.navy),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          StreamBuilder<Map<String, List<Period>>>(
+            stream: TimetableService.watch(_schoolId, classId),
+            builder: (context, snap) {
+              if (snap.hasError) return _Card(child: Text(AuthService.friendly(snap.error!)));
+              if (!snap.hasData) return const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
+              final week = snap.data!;
+              final periods = week[_day] ?? const <Period>[];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final d in TimetableService.days)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text('$d (${week[d]?.length ?? 0})'),
+                              selected: d == _day,
+                              onSelected: (_) => setState(() => _day = d),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (periods.isEmpty)
+                    _Card(child: Text('No periods on $_day yet.', style: const TextStyle(color: AppColors.muted))),
+                  for (var i = 0; i < periods.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _Card(
+                        delayMs: i * 40,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 104,
+                              child: Text('${periods[i].start} – ${periods[i].end}',
+                                  style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(periods[i].subject, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                                  Text(periods[i].teacherName, style: const TextStyle(color: AppColors.muted)),
+                                ],
+                              ),
+                            ),
+                            if (_canEdit) ...[
+                              IconButton(
+                                tooltip: 'Edit',
+                                icon: const Icon(Icons.edit_rounded, color: AppColors.navy),
+                                onPressed: () => _editPeriod(periods, index: i),
+                              ),
+                              IconButton(
+                                tooltip: 'Remove',
+                                icon: const Icon(Icons.delete_rounded, color: AppColors.danger),
+                                onPressed: () => _delete(periods, i),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (_canEdit) ...[
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton.icon(
+                        onPressed: () => _editPeriod(periods),
+                        icon: const Icon(Icons.add_rounded),
+                        label: Text('Add period on $_day'),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
       ],
     );
   }
@@ -795,7 +1366,7 @@ List<Widget> _teacherExtras(BuildContext context, void Function(int) onOpen) {
     _Card(
       child: Column(
         children: [
-          _todo(Icons.how_to_reg_rounded, 'Check class attendance', 'Class 8 B · 6 students', () => onOpen(1)),
+          _todo(Icons.how_to_reg_rounded, 'Take class attendance', 'Class in-charge only', () => onOpen(1)),
           const Divider(height: 18),
           _todo(Icons.menu_book_rounded, 'Check homework submitted', '1 task posted', () => onOpen(2)),
           const Divider(height: 18),
@@ -938,3 +1509,106 @@ Widget _todo(IconData icon, String title, String sub, VoidCallback onTap) => Ink
         ],
       ),
     );
+
+String _initial() {
+  final n = (AuthService.profile?.name ?? '').trim();
+  return n.isEmpty ? 'T' : n.substring(0, 1).toUpperCase();
+}
+
+/// Greeting with the signed-in teacher's name, subject and the class they are in charge of.
+class _TeacherHeader extends StatelessWidget {
+  const _TeacherHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final h = DateTime.now().hour;
+    final greeting = h < 12 ? 'Good morning,' : (h < 17 ? 'Good afternoon,' : 'Good evening,');
+    final name = (AuthService.profile?.name ?? '').trim();
+    return FutureBuilder<({List<String> classes, String subject, String inChargeOf})>(
+      future: TimetableService.teacherInfo(),
+      builder: (context, snap) {
+        final t = snap.data;
+        final line = t == null
+            ? ''
+            : [
+                if (t.subject.isNotEmpty) t.subject,
+                if (t.inChargeOf.isNotEmpty) 'Class in-charge · ${TimetableService.labelFor(t.inChargeOf)}',
+                if (t.classes.isNotEmpty) 'Teaches ${t.classes.map(TimetableService.labelFor).join(', ')}',
+              ].join('  ·  ');
+        return Row(
+          children: [
+            CircleAvatar(
+              radius: 30,
+              backgroundColor: AppColors.gold,
+              child: Text(_initial(), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(greeting, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                  Text(name.isEmpty ? 'Teacher' : name, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(line, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The teacher's next period today, across all their classes, from the live timetables.
+class _NextClass extends StatelessWidget {
+  const _NextClass({required this.style});
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthService.profile;
+    if (p?.schoolId == null) return Text('—', style: style);
+    return FutureBuilder<({String time, String where})?>(
+      future: TimetableService.nextFor(p!.schoolId!, p.uid),
+      builder: (context, snap) {
+        final n = snap.data;
+        if (snap.connectionState != ConnectionState.done) return Text('…', style: style);
+        if (n == null) return Text('None', style: style);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(n.time, style: style),
+            Text(n.where, style: const TextStyle(fontSize: 11, color: AppColors.muted), overflow: TextOverflow.ellipsis),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// "present/total" for the teacher's own class today, or a note if attendance is not taken / not in-charge.
+class _TodayAttendance extends StatelessWidget {
+  const _TodayAttendance({required this.style});
+  final TextStyle style;
+
+  Future<String> _load() async {
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId == null) return '—';
+    final t = await TimetableService.teacherInfo();
+    if (t.inChargeOf.isEmpty) return '—';
+    final students = await AttendanceService.students(schoolId, t.inChargeOf);
+    final saved = await AttendanceService.load(schoolId, t.inChargeOf, DateTime.now());
+    if (saved == null) return 'Not taken';
+    final present = students.where((s) => saved[s.uid] != false).length;
+    return '$present/${students.length}';
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String>(
+        future: _load(),
+        builder: (context, snap) => Text(snap.data ?? '…', style: style),
+      );
+}

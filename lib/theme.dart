@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 /// Cinematic color theme: Deep indigo, teal, gold with glassmorphism effects.
 class AppColors {
   // Primary gradient stops
-  static const deepIndigo = Color(0xFF0F172A);      // dark base
-  static const indigo = Color(0xFF1A2951);          // primary dark
-  static const teal = Color(0xFF06B6D4);            // vibrant accent
-  static const tealLight = Color(0xFF22D3EE);       // light accent
+  static const deepIndigo = Color(0xFF2A0710);      // dark base
+  static const indigo = Color(0xFF5A0F25);          // primary dark
+  static const teal = Color(0xFF9B1B3D);            // vibrant accent
+  static const tealLight = Color(0xFFD6657F);       // light accent
   static const gold = Color(0xFFFFB84D);            // warm accent
   static const goldAccent = Color(0xFFFFA500);      // deep gold
 
@@ -17,7 +17,7 @@ class AppColors {
 
   // Glassmorphic surfaces
   static const glassLight = Color(0xFFFFFFFF);      // white glass
-  static const glassAccent = Color(0xFF06B6D4);     // teal glass
+  static const glassAccent = Color(0xFF9B1B3D);     // teal glass
 
   // Semantic colors
   static const success = Color(0xFF10B981);
@@ -26,13 +26,23 @@ class AppColors {
   static const info = Color(0xFF3B82F6);
 
   // Text colors
-  static const textPrimary = Color(0xFF0F172A);
+  static const textPrimary = Color(0xFF2A0710);
   static const textSecondary = Color(0xFF64748B);
   static const textOnGlass = Color(0xFFFFFFFF);
 
   // Backgrounds
-  static const bgDark = Color(0xFF0F172A);
-  static const bgLight = Color(0xFFF8FAFC);
+  static const bgDark = Color(0xFF2A0710);
+  static const bgLight = Color(0xFFFDF8F6);
+
+  // Backward compatibility with old theme names
+  static const navy = Color(0xFF5A0F25);   // deep sky
+  static const navy2 = Color(0xFF800020);  // sky 700
+  static const tealSoft = Color(0xFFFBE9EC); // sky 100
+  static const muted = Color(0xFF516170);
+  static const line = Color(0xFFEBD9DD);
+  static const bg = Color(0xFFFDF6F7);     // sky 50 background
+  static const teal2 = Color(0xFFC2415F);
+  static const goldSoft = Color(0xFFFEF3C7);
 }
 
 /// Gradient definitions for cinematic effects
@@ -41,7 +51,7 @@ class AppGradients {
     colors: [
       AppColors.deepIndigo,
       AppColors.indigo,
-      Color(0xFF1E40AF),
+      Color(0xFF800020),
     ],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,

@@ -6,6 +6,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../data/mock_data.dart';
 import '../services/activity_log.dart';
+import '../services/attendance_service.dart';
+import '../services/auth_service.dart';
+import '../services/homework_service.dart';
+import '../services/parent_link_service.dart';
 import '../theme.dart';
 import '../widgets/motion.dart';
 
@@ -400,7 +404,6 @@ class _HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final present = attendanceLast10.where((s) => s == 'Present').length;
     final pct = present * 100 / attendanceLast10.length;
-    final pendingHw = homework.where((h) => h['done'] == false).length;
     final feesDue = fees.where((f) => f['paid'] == false).fold<int>(0, (a, f) => a + (f['amount'] as int));
 
     return ListView(
@@ -453,7 +456,7 @@ class _HomePage extends StatelessWidget {
             _stat(Icons.how_to_reg_rounded, const Color(0xFF16A34A),
                 CountUp(value: pct, format: (v) => '${v.round()}%', style: _statStyle), 'Attendance (last 10 days)', 0),
             _stat(Icons.menu_book_rounded, const Color(0xFFF97316),
-                CountUp(value: pendingHw.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Homework pending', 80),
+                const _PendingHomework(style: _statStyle), 'Homework pending', 80),
             _stat(Icons.payments_rounded, const Color(0xFFDC2626),
                 CountUp(value: feesDue.toDouble(), format: (v) => '₹${v.round()}', style: _statStyle), 'Fees due', 160),
             _stat(Icons.event_note_rounded, const Color(0xFF4F46E5),
@@ -531,22 +534,19 @@ class _NotificationsPage extends StatelessWidget {
 
 
 
-const _year = 2026;
 const _monthNames = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 const _weekHeads = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-/// Sample attendance for one day. Weekends are holidays, and days after today have no record yet.
-String? _sampleStatus(int month, int day) {
-  final date = DateTime(_year, month, day);
-  if (date.isAfter(DateTime(2026, 11, 27))) return null; // no record yet
-  if (date.weekday >= 6) return 'Holiday'; // Saturday, Sunday
-  if (day % 11 == 0) return 'Absent';
-  if (day % 13 == 0) return 'Leave';
-  if (day % 7 == 0) return 'Late';
-  return 'Present';
+/// A day's status from the teacher's saved attendance. Sundays with nothing marked are holidays;
+/// other days with nothing marked have no record yet.
+String? _dayStatus(Map<int, String> marked, int year, int month, int day) {
+  final s = marked[day];
+  if (s != null) return s;
+  if (DateTime(year, month, day).weekday == DateTime.sunday) return 'Holiday';
+  return null;
 }
 
 /// One colour per attendance status.
@@ -575,10 +575,50 @@ class _AttendancePage extends StatefulWidget {
 }
 
 class _AttendancePageState extends State<_AttendancePage> {
-  int _month = 11; // November 2026 (current month in the sample)
+  final int _year = DateTime.now().year;
+  int _month = DateTime.now().month;
+  LinkedChild? _child;
+  bool _noChild = false;
+  String? _error;
+  Map<int, String> _marked = const {}; // day of month -> status, from the teacher's attendance
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// Loads the linked child (once) and their attendance for the selected month.
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      _child ??= await ParentLinkService.myChild();
+      if (_child == null) {
+        if (mounted) setState(() => _noChild = true);
+        return;
+      }
+      final month = _month;
+      final marked = await AttendanceService.studentMonth(_child!.schoolId, _child!.uid, DateTime(_year, month));
+      if (mounted && month == _month) setState(() => _marked = marked); // ignore a month the parent already left
+    } catch (e) {
+      if (mounted) setState(() => _error = AuthService.friendly(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_noChild) {
+      return ListView(padding: _pad, children: const [
+        _Title('Attendance', sub: 'Day by day, for every month'),
+        _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+      ]);
+    }
     final days = DateTime(_year, _month + 1, 0).day;
     final offset = DateTime(_year, _month, 1).weekday - 1; // empty cells before day 1
 
@@ -587,7 +627,7 @@ class _AttendancePageState extends State<_AttendancePage> {
       for (var i = 0; i < offset; i++) const SizedBox(),
     ];
     for (var d = 1; d <= days; d++) {
-      final s = _sampleStatus(_month, d);
+      final s = _dayStatus(_marked, _year, _month, d);
       if (s == 'Present') present++;
       if (s == 'Late') late++;
       if (s == 'Absent') absent++;
@@ -597,7 +637,12 @@ class _AttendancePageState extends State<_AttendancePage> {
     return ListView(
       padding: _pad,
       children: [
-        const _Title('Attendance', sub: 'Day by day, for every month'),
+        _Title('Attendance', sub: _child == null ? 'Day by day, for every month' : '${_child!.name} · day by day'),
+        if (_error != null) ...[
+          _Card(child: Text('Could not load attendance: $_error')),
+          const SizedBox(height: 12),
+        ],
+        if (_loading) const LinearProgressIndicator(minHeight: 2),
 
         // Month chips, January to December
         SizedBox(
@@ -613,7 +658,10 @@ class _AttendancePageState extends State<_AttendancePage> {
                 shape: StadiumBorder(side: BorderSide(color: _pinkEdge)),
                 child: InkWell(
                   customBorder: const StadiumBorder(),
-                  onTap: () => setState(() => _month = i + 1),
+                  onTap: () {
+                    setState(() => _month = i + 1);
+                    _load();
+                  },
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     child: Text(
@@ -768,52 +816,133 @@ class _HomeworkPage extends StatefulWidget {
 }
 
 class _HomeworkPageState extends State<_HomeworkPage> {
+  LinkedChild? _child;
+  bool _noChild = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    ParentLinkService.myChild().then((c) {
+      if (mounted) setState(() => c == null ? _noChild = true : _child = c);
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = AuthService.friendly(e));
+    });
+  }
+
+  Future<void> _tick(Homework h, bool done) async {
+    try {
+      await HomeworkService.setDone(_child!.schoolId, h, _child!.uid, done);
+      ActivityLog.log(done ? 'Marked homework done' : 'Marked homework not done', detail: '${h.subject}: ${h.task}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final child = _child;
     return ListView(
       padding: _pad,
       children: [
-        const _Title('Homework', sub: 'Tick a task when it is done'),
-        ...List.generate(homework.length, (i) {
-          final h = homework[i];
-          final done = h['done'] as bool;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: done,
-                    activeColor: AppColors.teal,
-                    onChanged: (v) {
-                      setState(() => homework[i]['done'] = v ?? false);
-                      ActivityLog.log((v ?? false) ? 'Marked homework done' : 'Marked homework not done', detail: '${h['subject']}: ${h['task']}');
-                    },
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(h['subject'] as String, style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700, fontSize: 13)),
-                        Text(
-                          h['task'] as String,
-                          style: TextStyle(
-                            decoration: done ? TextDecoration.lineThrough : null,
-                            color: done ? AppColors.muted : AppColors.navy,
+        _Title('Homework', sub: child == null ? 'Tick a task when it is done' : '${child.name} · tick a task when it is done'),
+        if (_error != null) _Card(child: Text('Could not load homework: $_error')),
+        if (_noChild)
+          const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+        if (child == null && !_noChild && _error == null) const LinearProgressIndicator(minHeight: 2),
+        if (child != null && child.classId.isEmpty)
+          const _Card(child: Text('Your child has no class yet. Please ask the school office.')),
+        if (child != null && child.classId.isNotEmpty)
+          StreamBuilder<List<Homework>>(
+            stream: HomeworkService.watchClass(child.schoolId, child.classId),
+            builder: (context, hwSnap) => StreamBuilder<Map<String, bool>>(
+              stream: HomeworkService.watchDone(child.schoolId, child.uid),
+              builder: (context, doneSnap) {
+                final err = hwSnap.error ?? doneSnap.error;
+                if (err != null) return _Card(child: Text('Could not load homework: ${AuthService.friendly(err)}'));
+                if (!hwSnap.hasData) return const LinearProgressIndicator(minHeight: 2);
+                final list = hwSnap.data!;
+                final doneMap = doneSnap.data ?? const <String, bool>{};
+                if (list.isEmpty) return const _Card(child: Text('No homework yet.'));
+                return Column(
+                  children: [
+                    for (var i = 0; i < list.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _Card(
+                          delayMs: i * 70,
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                          child: Row(
+                            children: [
+                              Checkbox(
+                                value: doneMap[list[i].id] ?? false,
+                                activeColor: AppColors.teal,
+                                onChanged: (v) => _tick(list[i], v ?? false),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      list[i].teacherName.isEmpty ? list[i].subject : '${list[i].subject} · ${list[i].teacherName}',
+                                      style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700, fontSize: 13),
+                                    ),
+                                    Text(
+                                      list[i].task,
+                                      style: TextStyle(
+                                        decoration: (doneMap[list[i].id] ?? false) ? TextDecoration.lineThrough : null,
+                                        color: (doneMap[list[i].id] ?? false) ? AppColors.muted : AppColors.navy,
+                                      ),
+                                    ),
+                                    Text('Due: ${list[i].due}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        Text('Due: ${h['due']}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                      ),
+                  ],
+                );
+              },
             ),
-          );
-        }),
+          ),
       ],
+    );
+  }
+}
+
+/// How much of the child's homework is not ticked done yet (for the home page).
+class _PendingHomework extends StatefulWidget {
+  const _PendingHomework({required this.style});
+  final TextStyle style;
+
+  @override
+  State<_PendingHomework> createState() => _PendingHomeworkState();
+}
+
+class _PendingHomeworkState extends State<_PendingHomework> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget count(int n) => CountUp(value: n.toDouble(), format: (v) => '${v.round()}', style: widget.style);
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        if (child == null || child.classId.isEmpty) return count(0);
+        return StreamBuilder<List<Homework>>(
+          stream: HomeworkService.watchClass(child.schoolId, child.classId),
+          builder: (context, hw) => StreamBuilder<Map<String, bool>>(
+            stream: HomeworkService.watchDone(child.schoolId, child.uid),
+            builder: (context, done) {
+              final d = done.data ?? const <String, bool>{};
+              return count((hw.data ?? const <Homework>[]).where((h) => d[h.id] != true).length);
+            },
+          ),
+        );
+      },
     );
   }
 }

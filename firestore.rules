@@ -1,7 +1,9 @@
 rules_version = '2';
 
 // School Platform database rules.
-// - users/{uid}: each person's profile (role and school). Read your own; the owner can read all.
+// - users/{uid}: each person's profile (role and school). Read your own; the owner can read all;
+//   a parent reads their linked children; a teacher reads the students of the classes they teach.
+// - No document may hold a password or PIN: those live only in Firebase Authentication.
 // - schools/{id}: one document per school. Only the owner (superadmin) can create or change it.
 // - schools/{id}/members/{uid}: the people of that school. Only that school's admin (or the owner) can read or manage them.
 service cloud.firestore {
@@ -37,14 +39,62 @@ service cloud.firestore {
       return role in ['teacher', 'student', 'parent'];
     }
 
+    // ---- Login security ----
+
+    // Passwords live only in Firebase Authentication, never in the database.
+    function noPassword() {
+      return !('password' in request.resource.data) && !('pin' in request.resource.data);
+    }
+
+    // A school admin may change a teacher, student or parent of their own school, but may not
+    // move them to another school or give them another kind of role (e.g. make a parent an admin).
+    function adminKeepsRoleAndSchool() {
+      return request.resource.data.schoolId == resource.data.schoolId &&
+        schoolLoginRole(request.resource.data.role);
+    }
+
+    // ---- Parents ----
+
+    function isParent() {
+      return signedIn() && myProfile().role == 'parent';
+    }
+
+    // A parent and their linked children: users/{parentUid}.childUids (set by the school admin).
+    function isParentOf(uid) {
+      return isParent() && uid in myProfile().get('childUids', []);
+    }
+
+    // ---- Teachers ----
+
+    function isTeacherIn(schoolId) {
+      return signedIn() && myProfile().role == 'teacher' && myProfile().schoolId == schoolId;
+    }
+
+    // The classes a teacher teaches (users/{uid}.classes) or is in charge of (users/{uid}.classTeacherOf).
+    function teachesClass(classId) {
+      return signedIn() && myProfile().role == 'teacher' && classId != '' &&
+        (classId in myProfile().get('classes', []) || myProfile().get('classTeacherOf', '') == classId);
+    }
+
+    // A teacher may read the profile of a student in a class they teach.
+    function isTeacherOfStudent(student) {
+      return student.role == 'student' && isTeacherIn(student.schoolId) && teachesClass(student.get('classId', ''));
+    }
+
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow read: if signedIn() &&
+        (request.auth.uid == uid || isOwner() || isParentOf(uid) || isTeacherOfStudent(resource.data));
       // The owner creates school admins; a school admin creates teachers, students and parents of their own school.
-      allow create: if isOwner() ||
+      // Nobody can change their own profile (so nobody can change their own role).
+      allow create: if noPassword() && (isOwner() ||
         (signedIn() && myProfile().role == 'schoolAdmin' &&
          request.resource.data.schoolId == myProfile().schoolId &&
-         schoolLoginRole(request.resource.data.role));
-      allow update, delete: if isOwner() ||
+         schoolLoginRole(request.resource.data.role)));
+      allow update: if noPassword() && (isOwner() ||
+        (signedIn() && myProfile().role == 'schoolAdmin' &&
+         resource.data.schoolId == myProfile().schoolId &&
+         schoolLoginRole(resource.data.role) && adminKeepsRoleAndSchool()));
+      allow delete: if isOwner() ||
         (signedIn() && myProfile().role == 'schoolAdmin' &&
          resource.data.schoolId == myProfile().schoolId &&
          schoolLoginRole(resource.data.role));
@@ -64,6 +114,17 @@ service cloud.firestore {
       allow read, delete: if isOwner();
     }
 
+    // parents/{uid}: one record per parent (email, child link). Only that school's admin
+    // or the owner can read and manage them; a parent can read their own record. No passwords.
+    match /parents/{uid} {
+      allow read: if isOwner() || (signedIn() && request.auth.uid == uid) ||
+        (signedIn() && resource.data.schoolId == myProfile().schoolId && myProfile().role == 'schoolAdmin');
+      allow create: if noPassword() && (isOwner() || isAdminOf(request.resource.data.schoolId));
+      allow update: if noPassword() && (isOwner() ||
+        (isAdminOf(resource.data.schoolId) && request.resource.data.schoolId == resource.data.schoolId));
+      allow delete: if isOwner() || isAdminOf(resource.data.schoolId);
+    }
+
     match /schools/{schoolId} {
       allow read: if isOwner() || isMemberOf(schoolId);
       allow write: if isOwner();
@@ -75,11 +136,115 @@ service cloud.firestore {
         allow read: if isOwner() || isAdminOf(schoolId);
       }
 
+      // Classes: which teacher teaches which subject to which students. Everyone in the
+      // school can read them; only that school's admin (or the owner) changes them.
+      match /classes/{classId} {
+        allow read: if isOwner() || isMemberOf(schoolId);
+        allow write: if isOwner() || isAdminOf(schoolId);
+      }
+
+      // Class timetables: a student reads only their own class's (users/{uid}.classId); teachers,
+      // parents and the admin of the school read all of them.
+      // Only the class in-charge (classes/{classId}.classTeacherUid), the school admin or the owner change them.
+      match /timetables/{classId} {
+        allow read: if isOwner() ||
+          (isMemberOf(schoolId) && (myProfile().role != 'student' || myProfile().get('classId', '') == classId));
+        allow write: if isOwner() || isAdminOf(schoolId) ||
+          (isMemberOf(schoolId) &&
+           get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(classId)).data.classTeacherUid == request.auth.uid);
+      }
+
+      // Daily attendance, one document per class per day: attendance/{classId}_{yyyy-MM-dd}.
+      // Only that class's in-charge (or the school admin / owner) reads and saves it;
+      // a student can read their own class's attendance.
+      function isInChargeOf(classId) {
+        return isMemberOf(schoolId) &&
+          get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(classId)).data.classTeacherUid == request.auth.uid;
+      }
+      match /attendance/{attId} {
+        allow read: if isOwner() || isAdminOf(schoolId) || isInChargeOf(attId.split('_')[0]) ||
+          (isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == attId.split('_')[0]);
+        allow write: if isOwner() || isAdminOf(schoolId) ||
+          (isInChargeOf(attId.split('_')[0]) && request.resource.data.classId == attId.split('_')[0]);
+      }
+
+      // One student's attendance for one month: studentAttendance/{studentUid}_{yyyy-MM}.
+      // Read by the student, their linked parent, the class in-charge, the school admin and the owner.
+      // Written only by the in-charge of the student's own class (or the admin / owner).
+      match /studentAttendance/{recId} {
+        function studentOf() {
+          return recId.split('_')[0];
+        }
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (signedIn() && request.auth.uid == studentOf()) ||
+          (isParentOf(studentOf()) && myProfile().schoolId == schoolId) ||
+          (resource != null && isInChargeOf(resource.data.classId));
+        allow write: if isOwner() || isAdminOf(schoolId) ||
+          (request.resource.data.studentUid == studentOf() &&
+           isInChargeOf(request.resource.data.classId) &&
+           studentOf() in get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(request.resource.data.classId)).data.get('studentUids', []));
+      }
+
+      // ---- Homework ----
+
+      // A parent with a child in that class (users/{parentUid}.classIds, set by the parent link).
+      function isParentInClass(classId) {
+        return isParent() && myProfile().schoolId == schoolId && classId in myProfile().get('classIds', []);
+      }
+
+      function homeworkFieldsOk(d) {
+        return d.keys().hasOnly(['classId', 'subject', 'task', 'dueDate', 'dueText', 'teacherUid', 'teacherName', 'createdAt', 'updatedAt']) &&
+          d.classId is string && d.task is string && d.task.size() > 0 && d.task.size() <= 2000 &&
+          d.subject is string && d.subject.size() <= 100 &&
+          d.dueDate is string && d.dueDate.size() <= 10 && d.dueText is string && d.dueText.size() <= 100;
+      }
+
+      // homework/{id}: posted by a teacher of that class; read by the class's teachers, parents and students.
+      // Only the teacher who posted it (or the admin / owner) changes or removes it; its class never changes.
+      match /homework/{hwId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && (resource.data.teacherUid == request.auth.uid || teachesClass(resource.data.classId))) ||
+          isParentInClass(resource.data.classId) ||
+          (isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == resource.data.classId);
+        allow create: if homeworkFieldsOk(request.resource.data) && (isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && teachesClass(request.resource.data.classId) &&
+           request.resource.data.teacherUid == request.auth.uid));
+        allow update: if homeworkFieldsOk(request.resource.data) &&
+          request.resource.data.classId == resource.data.classId &&
+          request.resource.data.teacherUid == resource.data.teacherUid &&
+          (isOwner() || isAdminOf(schoolId) || (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid));
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
+      }
+
+      // homeworkStatus/{homeworkId}_{studentUid}: whether one child has done one homework.
+      // A parent ticks only their own child (a student may tick their own); the child must be in the homework's class.
+      // The class's teachers read every child's status.
+      match /homeworkStatus/{statusId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && teachesClass(resource.data.classId)) ||
+          (isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId) ||
+          (signedIn() && resource.data.studentUid == request.auth.uid);
+        allow create, update: if
+          request.resource.data.keys().hasOnly(['homeworkId', 'studentUid', 'classId', 'done', 'by', 'updatedAt']) &&
+          request.resource.data.done is bool &&
+          request.resource.data.by == request.auth.uid &&
+          statusId == request.resource.data.homeworkId + '_' + request.resource.data.studentUid &&
+          get(/databases/$(database)/documents/schools/$(schoolId)/homework/$(request.resource.data.homeworkId)).data.classId == request.resource.data.classId &&
+          request.resource.data.studentUid in get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(request.resource.data.classId)).data.get('studentUids', []) &&
+          ((isParentOf(request.resource.data.studentUid) && myProfile().schoolId == schoolId) ||
+           (signedIn() && request.resource.data.studentUid == request.auth.uid) ||
+           isAdminOf(schoolId));
+        allow delete: if isOwner() || isAdminOf(schoolId);
+      }
+
       match /members/{uid} {
         allow read: if isOwner() || isAdminOf(schoolId) || (signedIn() && request.auth.uid == uid);
-        allow create: if isOwner() ||
-          (isAdminOf(schoolId) && schoolLoginRole(request.resource.data.role));
-        allow update, delete: if isOwner() ||
+        allow create: if noPassword() && (isOwner() ||
+          (isAdminOf(schoolId) && schoolLoginRole(request.resource.data.role)));
+        allow update: if noPassword() && (isOwner() ||
+          (isAdminOf(schoolId) && schoolLoginRole(resource.data.role) && schoolLoginRole(request.resource.data.role)));
+        allow delete: if isOwner() ||
           (isAdminOf(schoolId) && schoolLoginRole(resource.data.role));
       }
     }
