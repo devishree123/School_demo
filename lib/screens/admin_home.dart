@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../data/mock_data.dart';
 import '../services/auth_service.dart';
+import '../services/bus_service.dart';
 import '../services/class_setup_service.dart';
 import '../services/event_service.dart';
 import '../services/fee_service.dart';
@@ -39,6 +40,7 @@ const _sections = <_Section>[
   _Section('Classes & teachers', Icons.class_rounded),
   _Section('Events & exams', Icons.event_note_rounded),
   _Section('Fees', Icons.currency_rupee_rounded),
+  _Section('Buses', Icons.directions_bus_rounded),
 ];
 
 // ----- Sample staff data -----
@@ -99,6 +101,8 @@ class _AdminHomeState extends State<AdminHome> {
         return const _EventsPage();
       case 11:
         return const _FeesPage();
+      case 12:
+        return const _BusesPage();
       default:
         return ActivityFeed(schoolId: AuthService.profile?.schoolId);
     }
@@ -2122,6 +2126,207 @@ class _FeeStudentsState extends State<_FeeStudents> {
                 );
               },
             ),
+          ),
+        ],
+      );
+}
+
+// ------------------------------------------------------------ BUSES
+
+/// The admin sets up buses: number, route, driver, the attendant who shares location, and the riders.
+class _BusesPage extends StatefulWidget {
+  const _BusesPage();
+
+  @override
+  State<_BusesPage> createState() => _BusesPageState();
+}
+
+class _BusesPageState extends State<_BusesPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final _buses = BusService.watchAll(_schoolId);
+
+  Future<void> _edit([Bus? bus]) async {
+    final members = AuthService.members(_schoolId);
+    final teachers = (await members.where('role', isEqualTo: Roles.teacher).get()).docs;
+    final students = (await members.where('role', isEqualTo: Roles.student).get()).docs
+      ..sort((a, b) => '${a.data()['className']}${a.data()['section']}${a.data()['name']}'
+          .compareTo('${b.data()['className']}${b.data()['section']}${b.data()['name']}'));
+    if (!mounted) return;
+    final number = TextEditingController(text: bus?.number ?? '');
+    final route = TextEditingController(text: bus?.route ?? '');
+    final driver = TextEditingController(text: bus?.driverName ?? '');
+    final phone = TextEditingController(text: bus?.driverPhone ?? '');
+    var attendant = bus?.attendantUid ?? '';
+    if (!teachers.any((t) => t.id == attendant)) attendant = '';
+    final riders = {...?bus?.studentUids};
+    var filter = '';
+    String? error;
+    var saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setS) {
+          final shown = [
+            for (final s in students)
+              if (filter.isEmpty || '${s.data()['name']} ${s.data()['className']}'.toLowerCase().contains(filter.toLowerCase())) s
+          ];
+          return AlertDialog(
+            title: Text(bus == null ? 'Add bus' : 'Edit bus ${bus.number}'),
+            content: SizedBox(
+              width: 460,
+              height: 560,
+              child: Column(
+                children: [
+                  TextField(controller: number, decoration: const InputDecoration(labelText: 'Bus number (e.g. Bus 12 / TN 01 AB 1234)')),
+                  TextField(controller: route, decoration: const InputDecoration(labelText: 'Route (e.g. Anna Nagar – School)')),
+                  Row(children: [
+                    Expanded(child: TextField(controller: driver, decoration: const InputDecoration(labelText: 'Driver name'))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: TextField(
+                            controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Driver phone'))),
+                  ]),
+                  DropdownButtonFormField<String>(
+                    initialValue: attendant,
+                    decoration: const InputDecoration(labelText: 'Shares location (teacher/staff login on the bus)'),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('Nobody yet')),
+                      for (final t in teachers) DropdownMenuItem(value: t.id, child: Text('${t.data()['name'] ?? t.id}')),
+                    ],
+                    onChanged: (v) => setS(() => attendant = v ?? ''),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Text('Students on this bus: ${riders.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                    SizedBox(
+                      width: 160,
+                      child: TextField(
+                        decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search, size: 18), hintText: 'Search'),
+                        onChanged: (v) => setS(() => filter = v),
+                      ),
+                    ),
+                  ]),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        for (final s in shown)
+                          CheckboxListTile(
+                            dense: true,
+                            value: riders.contains(s.id),
+                            title: Text('${s.data()['name'] ?? ''}'),
+                            subtitle: Text('Class ${s.data()['className'] ?? ''} ${s.data()['section'] ?? ''}'),
+                            onChanged: (v) => setS(() => v == true ? riders.add(s.id) : riders.remove(s.id)),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: saving ? null : () => Navigator.pop(d), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (number.text.trim().isEmpty) {
+                          setS(() => error = 'Please enter the bus number.');
+                          return;
+                        }
+                        setS(() => saving = true);
+                        try {
+                          final t = teachers.where((t) => t.id == attendant);
+                          await BusService.save(_schoolId,
+                              busId: bus?.id,
+                              number: number.text,
+                              route: route.text,
+                              driverName: driver.text,
+                              driverPhone: phone.text,
+                              attendantUid: attendant,
+                              attendantName: t.isEmpty ? '' : '${t.first.data()['name'] ?? ''}',
+                              studentUids: riders.toList(),
+                              previousStudentUids: bus?.studentUids ?? const []);
+                          if (d.mounted) Navigator.pop(d);
+                        } catch (e) {
+                          setS(() {
+                            saving = false;
+                            error = 'Could not save: $e';
+                          });
+                        }
+                      },
+                child: Text(saving ? 'Saving…' : 'Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _delete(Bus b) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Delete bus?'),
+        content: Text('Remove ${b.number}? Its ${b.studentUids.length} students will have no bus.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await BusService.delete(_schoolId, b);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          const Text('Buses', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy)),
+          const Text(
+              'Pick a teacher/staff login who rides the bus: they press "Start trip" in their app and parents see the bus live.',
+              style: TextStyle(color: AppColors.muted)),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add_rounded), label: const Text('Add bus')),
+          ),
+          const SizedBox(height: 12),
+          StreamBuilder<List<Bus>>(
+            stream: _buses,
+            builder: (context, snap) {
+              if (snap.hasError) return Text('Could not load buses: ${snap.error}', style: const TextStyle(color: Colors.red));
+              if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+              if (snap.data!.isEmpty) return const Text('No buses yet.', style: TextStyle(color: AppColors.muted));
+              return Column(
+                children: [
+                  for (final b in snap.data!)
+                    Card(
+                      elevation: 0,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: Colors.grey.shade200)),
+                      child: ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.directions_bus_rounded)),
+                        title: Text('${b.number}${b.route.isEmpty ? '' : ' · ${b.route}'}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text([
+                          '${b.studentUids.length} students',
+                          if (b.driverName.isNotEmpty) 'Driver ${b.driverName}',
+                          b.attendantName.isEmpty ? 'No one shares location yet' : 'Location by ${b.attendantName}',
+                        ].join(' · ')),
+                        trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded), onPressed: () => _delete(b)),
+                        onTap: () => _edit(b),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       );

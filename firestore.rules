@@ -511,6 +511,50 @@ service cloud.firestore {
         allow delete: if (isOwner() || isAdminOf(schoolId)) && resource.data.method != 'online';
       }
 
+      // ---- School buses and live location ----
+
+      function ridesBus(busData) {
+        return isParent() && myProfile().schoolId == schoolId &&
+          busData.get('studentUids', []).hasAny(myProfile().get('childUids', []));
+      }
+
+      // buses/{busId}: set up by the school admin. A parent reads only a bus one of their children rides.
+      match /buses/{busId} {
+        allow read: if isOwner() || isAdminOf(schoolId) || isTeacherIn(schoolId) ||
+          ridesBus(resource.data) ||
+          (isMemberOf(schoolId) && request.auth.uid in resource.data.get('studentUids', []));
+        allow create, update: if (isOwner() || isAdminOf(schoolId)) &&
+          request.resource.data.keys().hasOnly(['number', 'route', 'driverName', 'driverPhone', 'attendantUid',
+                                                'attendantName', 'studentUids', 'updatedAt']) &&
+          request.resource.data.number is string && request.resource.data.number.size() > 0 && request.resource.data.number.size() <= 40 &&
+          request.resource.data.route is string && request.resource.data.route.size() <= 120 &&
+          request.resource.data.driverName is string && request.resource.data.driverName.size() <= 80 &&
+          request.resource.data.driverPhone is string && request.resource.data.driverPhone.size() <= 20 &&
+          request.resource.data.attendantUid is string &&
+          request.resource.data.studentUids is list && request.resource.data.studentUids.size() <= 200;
+        allow delete: if isOwner() || isAdminOf(schoolId);
+      }
+
+      // busLocations/{busId}: written only by that bus's attendant (a teacher/staff login set by the admin).
+      match /busLocations/{busId} {
+        function bus() {
+          return get(/databases/$(database)/documents/schools/$(schoolId)/buses/$(busId)).data;
+        }
+        allow read: if isOwner() || isAdminOf(schoolId) || isTeacherIn(schoolId) || ridesBus(bus()) ||
+          (isMemberOf(schoolId) && request.auth.uid in bus().get('studentUids', []));
+        allow create, update: if signedIn() && isMemberOf(schoolId) &&
+          exists(/databases/$(database)/documents/schools/$(schoolId)/buses/$(busId)) &&
+          bus().attendantUid == request.auth.uid &&
+          request.resource.data.keys().hasOnly(['lat', 'lng', 'speedKmh', 'active', 'by', 'updatedAt']) &&
+          request.resource.data.by == request.auth.uid &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.active is bool &&
+          (!('lat' in request.resource.data) ||
+            (request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90 &&
+             request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180));
+        allow delete: if isOwner() || isAdminOf(schoolId);
+      }
+
       // ---- In-app alerts ----
 
       function notificationOk(d) {

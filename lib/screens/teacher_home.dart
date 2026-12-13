@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
+import '../services/bus_service.dart';
 import '../services/chat_service.dart';
 import '../services/event_service.dart';
 import '../services/homework_service.dart';
@@ -12,6 +16,7 @@ import '../services/meeting_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
+import '../widgets/bus_map.dart';
 import '../widgets/chat_view.dart';
 import '../widgets/events_view.dart';
 import '../widgets/notifications_view.dart';
@@ -43,6 +48,7 @@ const _sections = <_Section>[
   _Section('Alerts', Icons.notifications_rounded),
   _Section('Events & exams', Icons.event_note_rounded),
   _Section('My classes', Icons.groups_rounded),
+  _Section('Bus trip', Icons.directions_bus_rounded),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -132,6 +138,8 @@ class _TeacherHomeState extends State<TeacherHome> {
         return const _EventsPage();
       case 11:
         return const _ClassListPage();
+      case 12:
+        return const _BusTripPage();
       default:
         return const _MessageParentsPage();
     }
@@ -2736,4 +2744,136 @@ class _ClassListPageState extends State<_ClassListPage> {
       ),
     );
   }
+}
+
+// ------------------------------------------------------------ BUS TRIP
+
+/// For the teacher/staff the admin set as a bus's attendant: start a trip to share live location with parents.
+/// On the web the page must stay open while the trip runs.
+class _BusTripPage extends StatefulWidget {
+  const _BusTripPage();
+
+  @override
+  State<_BusTripPage> createState() => _BusTripPageState();
+}
+
+class _BusTripPageState extends State<_BusTripPage> {
+  String get _schoolId => AuthService.profile?.schoolId ?? '';
+  late final _buses = BusService.watchMine(_schoolId);
+  StreamSubscription<Position>? _trip;
+  String? _tripBus;
+  final _locs = <String, Stream<BusLocation?>>{};
+  String? _error;
+
+  Future<void> _start(Bus b) async {
+    setState(() => _error = null);
+    final problem = await BusService.askPermission();
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    await _trip?.cancel();
+    setState(() {
+      _tripBus = b.id;
+      _trip = BusService.startTrip(_schoolId, b.id, onError: (e) {
+        if (mounted) setState(() => _error = 'Location could not be sent: $e');
+      });
+    });
+    ActivityLog.log('Started bus trip', detail: b.number);
+  }
+
+  Future<void> _stop() async {
+    final id = _tripBus;
+    await _trip?.cancel();
+    setState(() {
+      _trip = null;
+      _tripBus = null;
+    });
+    if (id != null) {
+      try {
+        await BusService.stopTrip(_schoolId, id);
+      } catch (e) {
+        if (mounted) setState(() => _error = 'Could not stop: $e');
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    final id = _tripBus;
+    _trip?.cancel();
+    if (id != null) BusService.stopTrip(_schoolId, id).catchError((_) {});
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<Bus>>(
+        stream: _buses,
+        builder: (context, snap) => ListView(
+          padding: _pad,
+          children: [
+            const _Title('Bus trip', sub: 'Share the bus location with parents while you ride. Keep this page open during the trip.'),
+            if (snap.hasError) _Card(child: Text('Could not load: ${snap.error}')),
+            if (!snap.hasData && !snap.hasError) const LinearProgressIndicator(minHeight: 2),
+            if (snap.hasData && snap.data!.isEmpty)
+              const _Card(child: Text('You are not set as the attendant of any bus. The school admin sets this under Buses.')),
+            if (_error != null)
+              Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, style: const TextStyle(color: Colors.red))),
+            for (final b in snap.data ?? const <Bus>[])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _Card(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        const Icon(Icons.directions_bus_rounded, color: AppColors.teal, size: 28),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text('${b.number}${b.route.isEmpty ? '' : ' · ${b.route}'}',
+                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                        ),
+                        if (_tripBus == b.id)
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                            onPressed: _stop,
+                            icon: const Icon(Icons.stop_rounded),
+                            label: const Text('End trip'),
+                          )
+                        else
+                          FilledButton.icon(
+                            onPressed: _tripBus == null ? () => _start(b) : null,
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: const Text('Start trip'),
+                          ),
+                      ]),
+                      Text('${b.studentUids.length} students${b.driverName.isEmpty ? '' : ' · Driver ${b.driverName}'}',
+                          style: const TextStyle(color: AppColors.muted)),
+                      const SizedBox(height: 10),
+                      StreamBuilder<BusLocation?>(
+                        stream: _locs[b.id] ??= BusService.watchLocation(_schoolId, b.id),
+                        builder: (context, l) {
+                          final loc = l.data;
+                          if (loc == null || !loc.lat.isFinite || (loc.lat == 0 && loc.lng == 0)) {
+                            return Text(_tripBus == b.id ? 'Waiting for the first location…' : 'No location shared yet.',
+                                style: const TextStyle(color: AppColors.muted));
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${loc.active ? 'Sharing live' : 'Trip ended'} · last update ${agoText(loc.updatedAt)}',
+                                  style: TextStyle(color: loc.active ? AppColors.teal : AppColors.muted, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 8),
+                              BusMap(location: loc, height: 240),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
 }

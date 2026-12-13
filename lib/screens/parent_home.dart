@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
+import '../services/bus_service.dart';
 import '../services/chat_service.dart';
 import '../services/event_service.dart';
 import '../services/fee_service.dart';
@@ -20,6 +21,7 @@ import '../services/progress_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
+import '../widgets/bus_map.dart';
 import '../widgets/chat_view.dart';
 import '../widgets/events_view.dart';
 import '../widgets/notifications_view.dart';
@@ -2222,36 +2224,139 @@ class _ReviewsPageState extends State<_ReviewsPage> {
 
 // ------------------------------------------------------------ 15. BUS TRACKING
 
-class _BusPage extends StatelessWidget {
+/// The child's bus (from the child's profile busId), or null.
+Future<(String, Bus)?> _childBus() async {
+  final c = await ParentLinkService.myChild();
+  final busId = '${c?.data['busId'] ?? ''}';
+  if (c == null || busId.isEmpty) return null;
+  final bus = await BusService.busFor(c.schoolId, busId);
+  return bus == null ? null : (c.schoolId, bus);
+}
+
+class _BusPage extends StatefulWidget {
   const _BusPage();
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: const [
-        _Title('Bus tracking', sub: 'Live location (sample)'),
-        _Card(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  State<_BusPage> createState() => _BusPageState();
+}
+
+class _BusPageState extends State<_BusPage> {
+  final _bus = _childBus();
+  Stream<BusLocation?>? _loc;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<(String, Bus)?>(
+        future: _bus,
+        builder: (context, snap) {
+          final sb = snap.data;
+          if (sb != null) _loc ??= BusService.watchLocation(sb.$1, sb.$2.id);
+          return ListView(
+            padding: _pad,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.directions_bus, color: AppColors.teal, size: 28),
-                  SizedBox(width: 12),
-                  Text('Bus 12', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                ],
-              ),
-              SizedBox(height: 12),
-              _InfoRow('Stops away', '4'),
-              _InfoRow('Expected at your stop', 'around 7:40 AM'),
-              _InfoRow('Driver', 'Sample driver'),
+              const _Title('Bus tracking', sub: 'Live location while the bus is running'),
+              if (snap.hasError) _Card(child: Text('Could not load the bus: ${AuthService.friendly(snap.error!)}')),
+              if (snap.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+              if (snap.connectionState == ConnectionState.done && !snap.hasError && sb == null)
+                const _Card(child: Text('Your child is not on a school bus. If they should be, please ask the school office.')),
+              if (sb != null) ...[
+                _Card(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        const Icon(Icons.directions_bus, color: AppColors.teal, size: 28),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(sb.$2.number, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                        ),
+                      ]),
+                      const SizedBox(height: 8),
+                      if (sb.$2.route.isNotEmpty) _InfoRow('Route', sb.$2.route),
+                      _InfoRow('Driver', sb.$2.driverName.isEmpty ? 'Not set' : sb.$2.driverName),
+                      if (sb.$2.driverPhone.isNotEmpty) _InfoRow('Driver phone', sb.$2.driverPhone),
+                      if (sb.$2.attendantName.isNotEmpty) _InfoRow('Bus attendant', sb.$2.attendantName),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                StreamBuilder<BusLocation?>(
+                  stream: _loc,
+                  builder: (context, l) {
+                    if (l.hasError) return _Card(child: Text('Could not load the location: ${AuthService.friendly(l.error!)}'));
+                    final loc = l.data;
+                    if (loc == null || (loc.lat == 0 && loc.lng == 0)) {
+                      return const _Card(child: Text('The bus has not shared its location yet. It shows here once the trip starts.'));
+                    }
+                    final stale = loc.updatedAt == null || DateTime.now().difference(loc.updatedAt!) > const Duration(minutes: 5);
+                    final status = !loc.active
+                        ? 'Not running now · last seen ${agoText(loc.updatedAt)}'
+                        : (stale ? 'Signal lost · last seen ${agoText(loc.updatedAt)}' : 'Live · updated ${agoText(loc.updatedAt)}'
+                            '${loc.speedKmh >= 1 ? ' · ${loc.speedKmh.round()} km/h' : ''}');
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(status,
+                            style: TextStyle(
+                                fontWeight: FontWeight.w700, color: loc.active && !stale ? AppColors.teal : AppColors.muted)),
+                        const SizedBox(height: 8),
+                        BusMap(location: loc, height: 360),
+                      ],
+                    );
+                  },
+                ),
+              ],
             ],
-          ),
-        ),
-      ],
-    );
-  }
+          );
+        },
+      );
+}
+
+/// Home card: the child's bus and whether it is running.
+class _HomeBus extends StatefulWidget {
+  const _HomeBus();
+
+  @override
+  State<_HomeBus> createState() => _HomeBusState();
+}
+
+class _HomeBusState extends State<_HomeBus> {
+  final _bus = _childBus();
+  Stream<BusLocation?>? _loc;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<(String, Bus)?>(
+        future: _bus,
+        builder: (context, snap) {
+          final sb = snap.data;
+          if (sb != null) _loc ??= BusService.watchLocation(sb.$1, sb.$2.id);
+          return _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.directions_bus_rounded, color: AppColors.teal, size: 28),
+                const SizedBox(height: 8),
+                Text(sb?.$2.number ?? 'No bus',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                if (sb == null)
+                  const Text('Not on a school bus', style: TextStyle(color: AppColors.muted))
+                else
+                  StreamBuilder<BusLocation?>(
+                    stream: _loc,
+                    builder: (context, l) {
+                      final loc = l.data;
+                      final live = loc != null &&
+                          loc.active &&
+                          loc.updatedAt != null &&
+                          DateTime.now().difference(loc.updatedAt!) < const Duration(minutes: 5);
+                      return Text(live ? 'Running now · ${agoText(loc.updatedAt)}' : 'Not running now',
+                          style: TextStyle(color: live ? AppColors.teal : AppColors.muted));
+                    },
+                  ),
+              ],
+            ),
+          );
+        },
+      );
 }
 
 // ------------------------------------------------------------ 16. PROGRESS
@@ -2587,19 +2692,7 @@ List<Widget> _homeExtras() {
           ),
         ),
         SizedBox(width: 12),
-        Expanded(
-          child: _Card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.directions_bus_rounded, color: AppColors.teal, size: 28),
-                SizedBox(height: 8),
-                Text('Bus 12', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                Text('4 stops away (sample)', style: TextStyle(color: AppColors.muted)),
-              ],
-            ),
-          ),
-        ),
+        Expanded(child: _HomeBus()),
       ],
     ),
   ];
