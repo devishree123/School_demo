@@ -6,6 +6,7 @@ import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/event_service.dart';
+import '../services/focus_service.dart';
 import '../services/homework_service.dart';
 import '../services/marks_service.dart';
 import '../services/progress_service.dart';
@@ -701,25 +702,49 @@ class StudentFocusTab extends StatefulWidget {
 }
 
 class _StudentFocusTabState extends State<StudentFocusTab> {
-  static const _minutes = [15, 25, 45];
+  static const _minutes = FocusService.lengths;
+  final _p = AuthService.profile;
   int _choice = 1;
   late int _left = _minutes[_choice] * 60;
   Timer? _timer;
-  String _subject = 'Maths';
+  String? _subject;
+
+  /// The class's subjects, for the subject list.
+  late final Future<List<String>> _subjects = () async {
+    final c = _myClassId();
+    if (c == null || _p?.schoolId == null) return const <String>[];
+    try {
+      return (await TimetableService.classInfo(_p!.schoolId!, c)).subjectNames;
+    } catch (_) {
+      return const <String>[];
+    }
+  }();
+  late final Stream<List<FocusSession>>? _week =
+      _p?.schoolId == null ? null : FocusService.watch(_p!.schoolId!, _p.uid, FocusService.weekStart());
+  late Future<Progress?> _progress = _loadProgress();
+
+  Future<Progress?> _loadProgress() => _p?.schoolId == null
+      ? Future.value(null)
+      : ProgressService.load(_p!.schoolId!, _p.uid, _myClassId() ?? '').then<Progress?>((v) => v);
 
   bool get _running => _timer != null;
 
   void _start() {
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) async {
       if (_left <= 1) {
         t.cancel();
         _timer = null;
         final mins = _minutes[_choice];
-        StudentProgress.add(mins);
-        ActivityLog.log('Finished a focus session', detail: '$_subject · $mins min');
-        if (mounted) {
-          setState(() => _left = mins * 60);
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Session done. +$mins XP!')));
+        final subject = _subject ?? 'General';
+        if (mounted) setState(() => _left = mins * 60);
+        try {
+          await FocusService.save(_p!.schoolId!, subject, mins);
+          ActivityLog.log('Finished a focus session', detail: '$subject · $mins min');
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Session done: $mins minutes of $subject. Saved!')));
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Session done, but not saved: ${AuthService.friendly(e)}')));
+          }
         }
       } else if (mounted) {
         setState(() => _left--);
@@ -740,77 +765,141 @@ class _StudentFocusTabState extends State<StudentFocusTab> {
     super.dispose();
   }
 
+  /// Every badge, whether earned, and how to earn it.
+  static const _allBadges = <(String kind, String name, String how, IconData icon)>[
+    ('attendance', 'Attendance star', 'Full attendance this month, or 90%+ over 3 months', Icons.verified_rounded),
+    ('homework', 'Homework hero', 'Finish 80%+ of your homework (at least 3 given)', Icons.local_fire_department_rounded),
+    ('marks', 'Star scorer', '90%+ overall in published marks', Icons.star_rounded),
+    ('subject', 'Subject topper', 'A1 grade (91%+) in any subject', Icons.emoji_events_rounded),
+    ('improving', 'Rising star', 'Improve by 5%+ from one term to the next', Icons.trending_up_rounded),
+    ('focus', 'Focused learner', '60+ minutes on the focus timer this week', Icons.timer_rounded),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final mm = (_left ~/ 60).toString().padLeft(2, '0');
     final ss = (_left % 60).toString().padLeft(2, '0');
-    final xp = StudentProgress.xp;
-    final badges = <(String, String, IconData, int)>[
-      ('Starter', '50 XP', Icons.emoji_events_rounded, 50),
-      ('Learner', '150 XP', Icons.school_rounded, 150),
-      ('Scholar', '300 XP', Icons.military_tech_rounded, 300),
-      ('Champion', '600 XP', Icons.workspace_premium_rounded, 600),
-    ];
 
-    return ListView(
-      padding: _pad,
-      children: [
-        _title('Focus timer', 'Study without distractions. Each finished minute earns 1 XP.'),
-        TiltCard(
-          child: Column(
+    return RefreshIndicator(
+      onRefresh: () async {
+        setState(() => _progress = _loadProgress());
+        await _progress;
+      },
+      child: StreamBuilder<List<FocusSession>>(
+        stream: _week,
+        builder: (context, weekSnap) {
+          final week = weekSnap.data ?? const <FocusSession>[];
+          final weekMinutes = week.fold<int>(0, (a, f) => a + f.minutes);
+          return ListView(
+            padding: _pad,
             children: [
-              DropdownButtonFormField<String>(
-                initialValue: _subject,
-                decoration: const InputDecoration(labelText: 'Subject'),
-                items: const ['Maths', 'Science', 'English', 'Social Studies', 'Computer']
-                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                    .toList(),
-                onChanged: _running ? null : (v) => setState(() => _subject = v ?? _subject),
-              ),
-              const SizedBox(height: 12),
-              SegmentedButton<int>(
-                segments: [for (var i = 0; i < _minutes.length; i++) ButtonSegment(value: i, label: Text('${_minutes[i]} min'))],
-                selected: {_choice},
-                onSelectionChanged: _running
-                    ? null
-                    : (s) => setState(() {
-                          _choice = s.first;
-                          _left = _minutes[_choice] * 60;
-                        }),
-              ),
-              const SizedBox(height: 16),
-              Text('$mm:$ss', style: const TextStyle(fontSize: 54, fontWeight: FontWeight.w800, color: AppColors.navy)),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: _running ? _stop : _start,
-                icon: Icon(_running ? Icons.stop_rounded : Icons.play_arrow_rounded),
-                label: Text(_running ? 'Give up' : 'Start'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        _title('My badges', '$xp XP so far'),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final b in badges)
-              SizedBox(
-                width: 150,
-                child: TiltCard(
-                  child: Column(
-                    children: [
-                      Icon(b.$3, size: 34, color: xp >= b.$4 ? AppColors.gold : AppColors.line),
-                      Text(b.$1, style: TextStyle(fontWeight: FontWeight.w800, color: xp >= b.$4 ? AppColors.navy : AppColors.muted)),
-                      Text(xp >= b.$4 ? 'Unlocked' : 'Reach ${b.$2}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                    ],
-                  ),
+              _title('Focus timer', 'Study without distractions. Finished sessions are saved.'),
+              TiltCard(
+                child: Column(
+                  children: [
+                    FutureBuilder<List<String>>(
+                      future: _subjects,
+                      builder: (context, subs) {
+                        final list = [...?subs.data, 'General'];
+                        final value = list.contains(_subject) ? _subject! : list.first;
+                        return DropdownButtonFormField<String>(
+                          key: ValueKey(list.join('|')),
+                          initialValue: value,
+                          decoration: const InputDecoration(labelText: 'Subject'),
+                          items: [for (final s in list) DropdownMenuItem(value: s, child: Text(s))],
+                          onChanged: _running ? null : (v) => setState(() => _subject = v),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    SegmentedButton<int>(
+                      segments: [for (var i = 0; i < _minutes.length; i++) ButtonSegment(value: i, label: Text('${_minutes[i]} min'))],
+                      selected: {_choice},
+                      onSelectionChanged: _running
+                          ? null
+                          : (s) => setState(() {
+                                _choice = s.first;
+                                _left = _minutes[_choice] * 60;
+                              }),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('$mm:$ss', style: const TextStyle(fontSize: 54, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: _running
+                          ? _stop
+                          : () async {
+                              // Use the subject shown in the list if none was picked.
+                              _subject ??= (await _subjects).firstOrNull ?? 'General';
+                              _start();
+                            },
+                      icon: Icon(_running ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                      label: Text(_running ? 'Give up' : 'Start'),
+                    ),
+                  ],
                 ),
               ),
-          ],
-        ),
-      ],
+              const SizedBox(height: 12),
+              TiltCard(
+                child: Row(children: [
+                  const Icon(Icons.timer_rounded, color: AppColors.teal),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      weekSnap.hasError
+                          ? 'Could not load your sessions: ${AuthService.friendly(weekSnap.error!)}'
+                          : 'This week: $weekMinutes minutes in ${week.length} ${week.length == 1 ? 'session' : 'sessions'}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 20),
+              FutureBuilder<Progress?>(
+                future: _progress,
+                builder: (context, prog) {
+                  final earned = <String, String>{
+                    for (final b in prog.data?.badges ?? const <ProgressBadge>[]) b.kind: b.text,
+                    if (weekMinutes >= 60) 'focus': 'Focused learner: $weekMinutes min this week',
+                  };
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _title('My badges', '${earned.length} of ${_allBadges.length} earned · from your attendance, homework and marks'),
+                      if (prog.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final b in _allBadges)
+                            SizedBox(
+                              width: 170,
+                              child: TiltCard(
+                                child: Column(
+                                  children: [
+                                    Icon(b.$4, size: 34, color: earned.containsKey(b.$1) ? AppColors.gold : AppColors.line),
+                                    Text(b.$2,
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800, color: earned.containsKey(b.$1) ? AppColors.navy : AppColors.muted)),
+                                    Text(
+                                      earned[b.$1] ?? b.$3,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

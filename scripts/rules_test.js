@@ -54,6 +54,7 @@ const db = {
   [`schools/${S}/busLocations/b1`]: { lat: 13, lng: 80, active: true },
   [`schools/${S}/threads/s1_t1`]: { studentUid: 's1', classId: C8, teacherUid: 't1', studentName: 'Asha', teacherName: 'T1' },
   [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
+  [`schools/${S}/focusSessions/fs1`]: { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW },
   [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
 };
 
@@ -224,6 +225,14 @@ t('student cannot mark attendance', 's1', 'create', `schools/${S}/attendance/${C
 t('student sees whole-school event', 's1', 'get', `schools/${S}/events/e2`, 'ALLOW');
 t('student cannot see other class exam', 's1', 'get', `schools/${S}/events/e1`, 'DENY');
 t('student sees own bus', 's1', 'get', `schools/${S}/buses/b1`, 'ALLOW');
+const focus = { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW };
+t('student saves own focus session', 's1', 'create', `schools/${S}/focusSessions/fs2`, 'ALLOW', focus);
+t('student cannot save focus for another', 's2', 'create', `schools/${S}/focusSessions/fs2`, 'DENY', focus);
+t('focus length must be a timer length', 's1', 'create', `schools/${S}/focusSessions/fs2`, 'DENY', { ...focus, minutes: 600 });
+t('teacher cannot save focus session', 't1', 'create', `schools/${S}/focusSessions/fs2`, 'DENY', { ...focus, studentUid: 't1' });
+t('focus session cannot be edited', 's1', 'update', `schools/${S}/focusSessions/fs1`, 'DENY', { ...focus, minutes: 45 });
+t('parent reads child focus', 'p1', 'get', `schools/${S}/focusSessions/fs1`, 'ALLOW');
+t('other parent cannot read focus', 'p2', 'get', `schools/${S}/focusSessions/fs1`, 'DENY');
 t('student cannot read the conversation', 's1', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
 
 // ---------------------------------------------------------------- run

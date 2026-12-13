@@ -558,6 +558,22 @@ service cloud.firestore {
         allow delete: if isOwner() || isAdminOf(schoolId);
       }
 
+      // ---- Student focus timer ----
+
+      // focusSessions/{id}: a finished study session. A student saves only their own, at the server time,
+      // for one of the timer lengths; nobody edits or deletes them. The student, their parents and the admin read them.
+      match /focusSessions/{sessionId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (signedIn() && resource.data.studentUid == request.auth.uid) ||
+          (isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId);
+        allow create: if isMemberOf(schoolId) && myProfile().role == 'student' &&
+          request.resource.data.keys().hasOnly(['studentUid', 'subject', 'minutes', 'at']) &&
+          request.resource.data.studentUid == request.auth.uid &&
+          request.resource.data.minutes in [15, 25, 45] &&
+          request.resource.data.subject is string && request.resource.data.subject.size() <= 100 &&
+          request.resource.data.at == request.time;
+      }
+
       // ---- In-app alerts ----
 
       function notificationOk(d) {
