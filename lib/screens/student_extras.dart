@@ -106,9 +106,10 @@ class StudentDashboardTab extends StatelessWidget {
         Wrap(
           spacing: 8,
           children: [
-            ActionChip(avatar: const Icon(Icons.timer_rounded, size: 18), label: const Text('Start focus timer'), onPressed: () => onOpen(6)),
+            ActionChip(avatar: const Icon(Icons.timer_rounded, size: 18), label: const Text('Start focus timer'), onPressed: () => onOpen(7)),
             ActionChip(avatar: const Icon(Icons.assignment_rounded, size: 18), label: const Text('Homework'), onPressed: () => onOpen(2)),
             ActionChip(avatar: const Icon(Icons.event_available_rounded, size: 18), label: const Text('My attendance'), onPressed: () => onOpen(5)),
+            ActionChip(avatar: const Icon(Icons.event_note_rounded, size: 18), label: const Text('Events & exams'), onPressed: () => onOpen(6)),
           ],
         ),
       ],
@@ -1251,4 +1252,41 @@ class _StudentAttendanceTabState extends State<StudentAttendanceTab> {
       },
     );
   }
+}
+
+// ------------------------------------------------------------ EVENTS & EXAMS
+
+/// Upcoming exams and school events for the student's class and the whole school.
+class StudentEventsTab extends StatefulWidget {
+  const StudentEventsTab({super.key});
+
+  @override
+  State<StudentEventsTab> createState() => _StudentEventsTabState();
+}
+
+class _StudentEventsTabState extends State<StudentEventsTab> {
+  final _events = _myEvents();
+  String _kind = EventService.exam;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          _title('Events & exams', 'Planned by your teachers and school'),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: EventService.exam, label: Text('Exams'), icon: Icon(Icons.event_note_rounded)),
+              ButtonSegment(value: EventService.event, label: Text('Events'), icon: Icon(Icons.celebration_rounded)),
+            ],
+            selected: {_kind},
+            onSelectionChanged: (v) => setState(() => _kind = v.first),
+          ),
+          const SizedBox(height: 12),
+          EventList(
+            stream: _events,
+            kind: _kind,
+            emptyText: _kind == EventService.exam ? 'No exams planned yet.' : 'No upcoming events.',
+          ),
+        ],
+      );
 }
