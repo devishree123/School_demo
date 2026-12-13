@@ -439,6 +439,45 @@ service cloud.firestore {
         allow delete: if isOwner() || isAdminOf(schoolId);
       }
 
+      // ---- In-app alerts ----
+
+      function notificationOk(d) {
+        return d.keys().hasOnly(['toUid', 'toClassId', 'type', 'title', 'body', 'section', 'fromUid', 'fromName', 'createdAt']) &&
+          d.fromUid == request.auth.uid && d.createdAt == request.time &&
+          d.toUid is string && d.toClassId is string && (d.toUid == '') != (d.toClassId == '') &&
+          d.type in ['homework', 'marks', 'attendance', 'leave', 'meeting', 'review', 'message', 'notice'] &&
+          d.title is string && d.title.size() > 0 && d.title.size() <= 120 &&
+          d.body is string && d.body.size() <= 300 && d.section is string && d.section.size() <= 50;
+      }
+
+      // notifications/{id}: an alert for one person (toUid) or for the parents of a class (toClassId).
+      // A teacher alerts the parents of the classes they teach, or one parent of a child they teach;
+      // a parent alerts one teacher of their child's class; the admin alerts anyone in the school.
+      match /notifications/{nId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (signedIn() && resource.data.toUid == request.auth.uid) ||
+          (resource.data.toClassId != '' && isParentInClass(resource.data.toClassId));
+        allow create: if notificationOk(request.resource.data) && (
+          isOwner() || isAdminOf(schoolId) ||
+          (request.resource.data.toClassId != '' && isTeacherIn(schoolId) && teachesClass(request.resource.data.toClassId)) ||
+          (request.resource.data.toUid != '' && myProfile().schoolId == schoolId &&
+           get(/databases/$(database)/documents/users/$(request.resource.data.toUid)).data.schoolId == schoolId &&
+           ((isTeacherIn(schoolId) &&
+             get(/databases/$(database)/documents/users/$(request.resource.data.toUid)).data.get('classIds', [])
+               .hasAny(myProfile().get('classes', []))) ||
+            (isParent() &&
+             get(/databases/$(database)/documents/users/$(request.resource.data.toUid)).data.get('classes', [])
+               .hasAny(myProfile().get('classIds', []))))));
+        allow delete: if isOwner() || isAdminOf(schoolId) || (signedIn() && resource.data.toUid == request.auth.uid);
+      }
+
+      // notificationSeen/{uid}: when that person last opened their alerts. Only they read and write it.
+      match /notificationSeen/{uid} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid && myProfile().schoolId == schoolId &&
+          request.resource.data.keys().hasOnly(['seenAt']);
+      }
+
       // ---- Parent-teacher messages ----
 
       // The teacher of the conversation, or a linked parent of its child.

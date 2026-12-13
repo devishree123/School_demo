@@ -18,6 +18,7 @@ import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/chat_view.dart';
+import '../widgets/notifications_view.dart';
 import '../widgets/motion.dart';
 
 /// The student's photo chosen from the device. Kept in memory while the app runs.
@@ -118,6 +119,19 @@ class ParentHome extends StatefulWidget {
 
 class _ParentHomeState extends State<ParentHome> {
   int _tab = 0;
+  NotificationHub? _hub;
+
+  /// Opens a section by its label (used by alerts).
+  void _openSection(String label) {
+    final i = _sections.indexWhere((s) => s.label == label);
+    if (i >= 0) _go(i);
+  }
+
+  @override
+  void dispose() {
+    _hub?.dispose();
+    super.dispose();
+  }
 
   void _go(int i) {
     setState(() => _tab = i);
@@ -128,6 +142,15 @@ class _ParentHomeState extends State<ParentHome> {
   void initState() {
     super.initState();
     ActivityLog.log('Signed in');
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId != null) {
+      _hub = NotificationHub(
+        schoolId: schoolId,
+        classIds: ParentLinkService.myChildren().then((c) => [for (final x in c) x.classId]),
+      )..onNew = (n) {
+          if (mounted) showNewAlert(context, n, _openSection);
+        };
+    }
   }
 
   Widget _page() {
@@ -135,7 +158,7 @@ class _ParentHomeState extends State<ParentHome> {
       case 0:
         return const _HomePage();
       case 1:
-        return const _NotificationsPage();
+        return _NotificationsPage(hub: _hub, onOpen: _openSection);
       case 2:
         return const _AttendancePage();
       case 3:
@@ -193,8 +216,7 @@ class _ParentHomeState extends State<ParentHome> {
           children: [
             Builder(
               builder: (ctx) => _TopBar(
-                badgeCount: notifications.length,
-                onBell: () => _go(1),
+                bell: AlertBell(hub: _hub, onTap: () => _go(1)),
                 onMenu: wide ? null : () => Scaffold.of(ctx).openDrawer(),
               ),
             ),
@@ -236,9 +258,8 @@ class _ParentHomeState extends State<ParentHome> {
 // ------------------------------------------------------------ shared pieces
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.badgeCount, required this.onBell, this.onMenu});
-  final int badgeCount;
-  final VoidCallback onBell;
+  const _TopBar({required this.bell, this.onMenu});
+  final Widget bell;
   final VoidCallback? onMenu;
 
   @override
@@ -270,14 +291,7 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
-            onPressed: onBell,
-            icon: Badge(
-              label: Text('$badgeCount'),
-              isLabelVisible: badgeCount > 0,
-              child: const Icon(Icons.notifications_none_rounded, color: AppColors.navy),
-            ),
-          ),
+          bell,
           const _PhotoAvatar(radius: 20),
         ],
       ),
@@ -517,7 +531,9 @@ class _HomePage extends StatelessWidget {
 // ------------------------------------------------------------ 2. NOTIFICATIONS
 
 class _NotificationsPage extends StatelessWidget {
-  const _NotificationsPage();
+  const _NotificationsPage({required this.hub, required this.onOpen});
+  final NotificationHub? hub;
+  final void Function(String section) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -525,19 +541,7 @@ class _NotificationsPage extends StatelessWidget {
       padding: _pad,
       children: [
         const _Title('Notifications', sub: 'Latest updates from the school'),
-        ...List.generate(notifications.length, (i) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _Card(
-                delayMs: i * 70,
-                child: Row(
-                  children: [
-                    const CircleAvatar(radius: 18, backgroundColor: Color(0xFFFFE4E6), child: Icon(Icons.notifications_rounded, color: Color(0xFFE11D48), size: 18)),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(notifications[i])),
-                  ],
-                ),
-              ),
-            )),
+        AlertList(hub: hub, onOpen: onOpen),
       ],
     );
   }

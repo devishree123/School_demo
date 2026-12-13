@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'notification_service.dart';
 
 /// A parent's request for their child to be away from school.
 class LeaveRequest {
@@ -124,6 +125,11 @@ class LeaveService {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    try {
+      final cls = await AuthService.db.collection('schools').doc(schoolId).collection('classes').doc(classId).get();
+      await NotificationService.toUser(schoolId, '${cls.data()?['classTeacherUid'] ?? ''}',
+          type: 'leave', title: 'Leave request for $studentName', body: '${dateKey(from)} to ${dateKey(to)}: ${reason.trim()}', section: 'Leave requests');
+    } catch (_) {}
   }
 
   /// Withdraws a pending request.
@@ -180,6 +186,11 @@ class LeaveService {
       }
     }
     await batch.commit();
+    await NotificationService.toUser(schoolId, r.parentUid,
+        type: 'leave',
+        title: 'Leave ${approve ? 'approved' : 'rejected'} for ${r.studentName}',
+        body: '${r.from} to ${r.to}${note.trim().isEmpty ? '' : ' · ${note.trim()}'}',
+        section: 'Request leave');
   }
 
   /// Children of [classId] on approved leave on [day]: their uids.

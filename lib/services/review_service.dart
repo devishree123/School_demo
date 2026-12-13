@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'notification_service.dart';
 
 /// A teacher's review of one student.
 class StudentReview {
@@ -98,6 +99,8 @@ class ReviewService {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await NotificationService.toParentOf(schoolId, studentUid,
+        type: 'review', title: 'New review from ${me.name}', body: '$subject · $category · $rating stars', section: 'Teacher reviews');
   }
 
   /// Changes the signed-in teacher's own review.

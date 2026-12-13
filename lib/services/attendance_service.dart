@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'notification_service.dart';
 
 /// A student on a class list (from schools/{id}/classes/{classId}.students).
 typedef ClassStudent = ({String uid, String name, String rollNo});
@@ -49,7 +50,7 @@ class AttendanceService {
   /// Saves the class's attendance for [day], and each student's own month record, in one batch.
   /// Children in [onLeave] (approved leave that day) who are absent are recorded as "Leave".
   static Future<void> save(String schoolId, String classId, DateTime day, List<ClassStudent> students, Map<String, bool> present,
-      {Set<String> onLeave = const {}}) {
+      {Set<String> onLeave = const {}}) async {
     final batch = AuthService.db.batch();
     batch.set(_doc(schoolId, classId, day), {
       'classId': classId,
@@ -73,7 +74,14 @@ class AttendanceService {
         SetOptions(merge: true), // merges into the month's other days
       );
     }
-    return batch.commit();
+    await batch.commit();
+    // Tell the parents of children marked absent (not those on approved leave).
+    await Future.wait([
+      for (final s in students)
+        if (present[s.uid] == false && !onLeave.contains(s.uid))
+          NotificationService.toParentOf(schoolId, s.uid,
+              type: 'attendance', title: '${s.name} was marked absent', body: 'On ${dateKey(day)}', section: 'Attendance'),
+    ]);
   }
 
   /// One student's attendance for the month of [month]: day of month -> "Present" / "Absent".

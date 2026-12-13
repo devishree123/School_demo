@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'notification_service.dart';
 
 /// A time a teacher is free to meet a parent.
 class MeetingSlot {
@@ -53,6 +54,7 @@ class Meeting {
     required this.studentUid,
     required this.studentName,
     required this.classId,
+    required this.parentUid,
     required this.parentName,
     required this.date,
     required this.time,
@@ -73,6 +75,7 @@ class Meeting {
       studentUid: '${m['studentUid'] ?? ''}',
       studentName: '${m['studentName'] ?? ''}',
       classId: '${m['classId'] ?? ''}',
+      parentUid: '${m['parentUid'] ?? ''}',
       parentName: '${m['parentName'] ?? ''}',
       date: '${m['date'] ?? ''}',
       time: '${m['time'] ?? ''}',
@@ -91,6 +94,7 @@ class Meeting {
   final String studentUid;
   final String studentName;
   final String classId;
+  final String parentUid;
   final String parentName;
   final String date;
   final String time;
@@ -175,7 +179,7 @@ class MeetingService {
       .map((s) => [for (final d in s.docs) Meeting.fromDoc(d)]);
 
   /// The teacher confirms or declines a pending meeting. Declining frees the slot.
-  static Future<void> decide(String schoolId, Meeting m, {required bool confirm, String note = ''}) {
+  static Future<void> decide(String schoolId, Meeting m, {required bool confirm, String note = ''}) async {
     final batch = AuthService.db.batch();
     batch.update(_meetings(schoolId).doc(m.id), {
       'status': confirm ? confirmed : declined,
@@ -183,7 +187,12 @@ class MeetingService {
       'updatedAt': FieldValue.serverTimestamp(),
     });
     if (!confirm) batch.update(_slots(schoolId).doc(m.slotId), {'booked': false, 'bookingId': ''});
-    return batch.commit();
+    await batch.commit();
+    await NotificationService.toUser(schoolId, m.parentUid,
+        type: 'meeting',
+        title: 'Meeting ${confirm ? 'confirmed' : 'declined'} by ${m.teacherName}',
+        body: '${m.when}${note.trim().isEmpty ? '' : ' · ${note.trim()}'}',
+        section: 'Book meeting');
   }
 
   // ---------------------------------------------------------------- parents
@@ -205,7 +214,7 @@ class MeetingService {
     required String studentName,
     required String classId,
     required String topic,
-  }) {
+  }) async {
     final me = AuthService.profile;
     if (me == null) throw StateError('Not signed in');
     if (topic.trim().length > 300) throw ArgumentError('The topic can be at most 300 characters.');
@@ -231,7 +240,9 @@ class MeetingService {
       'updatedAt': FieldValue.serverTimestamp(),
     });
     batch.update(_slots(schoolId).doc(slot.id), {'booked': true, 'bookingId': meeting.id});
-    return batch.commit();
+    await batch.commit();
+    await NotificationService.toUser(schoolId, slot.teacherUid,
+        type: 'meeting', title: 'Meeting request from ${me.name}', body: '$studentName · ${slot.when}${topic.trim().isEmpty ? '' : ' · ${topic.trim()}'}', section: 'Meetings');
   }
 
   /// Meetings booked for the child, newest first.
@@ -242,10 +253,13 @@ class MeetingService {
       .map((s) => [for (final d in s.docs) Meeting.fromDoc(d)]);
 
   /// Cancels a pending or confirmed meeting (parent or teacher) and frees its slot.
-  static Future<void> cancel(String schoolId, Meeting m) {
+  static Future<void> cancel(String schoolId, Meeting m) async {
     final batch = AuthService.db.batch();
     batch.update(_meetings(schoolId).doc(m.id), {'status': cancelled, 'updatedAt': FieldValue.serverTimestamp()});
     batch.update(_slots(schoolId).doc(m.slotId), {'booked': false, 'bookingId': ''});
-    return batch.commit();
+    await batch.commit();
+    final byTeacher = AuthService.profile?.uid == m.teacherUid;
+    await NotificationService.toUser(schoolId, byTeacher ? m.parentUid : m.teacherUid,
+        type: 'meeting', title: 'Meeting cancelled', body: '${m.studentName} · ${m.when}', section: byTeacher ? 'Book meeting' : 'Meetings');
   }
 }

@@ -12,6 +12,7 @@ import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/chat_view.dart';
+import '../widgets/notifications_view.dart';
 import '../widgets/motion.dart';
 
 const _pad = EdgeInsets.fromLTRB(16, 12, 16, 24);
@@ -37,6 +38,7 @@ const _sections = <_Section>[
   _Section('Student reviews', Icons.star_rounded),
   _Section('Leave requests', Icons.beach_access_outlined),
   _Section('Meetings', Icons.event_available_outlined),
+  _Section('Alerts', Icons.notifications_rounded),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -64,6 +66,19 @@ class TeacherHome extends StatefulWidget {
 
 class _TeacherHomeState extends State<TeacherHome> {
   int _tab = 0;
+  NotificationHub? _hub;
+
+  /// Opens a section by its label (used by alerts).
+  void _openSection(String label) {
+    final i = _sections.indexWhere((s) => s.label == label);
+    if (i >= 0) _go(i);
+  }
+
+  @override
+  void dispose() {
+    _hub?.dispose();
+    super.dispose();
+  }
 
   void _go(int i) {
     setState(() => _tab = i);
@@ -74,6 +89,13 @@ class _TeacherHomeState extends State<TeacherHome> {
   void initState() {
     super.initState();
     ActivityLog.log('Signed in');
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId != null) {
+      _hub = NotificationHub(schoolId: schoolId)
+        ..onNew = (n) {
+          if (mounted) showNewAlert(context, n, _openSection);
+        };
+    }
   }
 
   Widget _page() {
@@ -94,6 +116,14 @@ class _TeacherHomeState extends State<TeacherHome> {
         return const _LeaveRequestsPage();
       case 8:
         return const _MeetingsPage();
+      case 9:
+        return ListView(
+          padding: _pad,
+          children: [
+            const _Title('Alerts', sub: 'Leave requests, meeting requests and messages from parents'),
+            AlertList(hub: _hub, onOpen: _openSection),
+          ],
+        );
       default:
         return const _MessageParentsPage();
     }
@@ -123,6 +153,7 @@ class _TeacherHomeState extends State<TeacherHome> {
             Builder(
               builder: (ctx) => _TopBar(
                 onMenu: wide ? null : () => Scaffold.of(ctx).openDrawer(),
+                bell: AlertBell(hub: _hub, onTap: () => _openSection('Alerts')),
               ),
             ),
             Expanded(
@@ -159,8 +190,9 @@ class _TeacherHomeState extends State<TeacherHome> {
 // ------------------------------------------------------------ shared pieces
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({this.onMenu});
+  const _TopBar({this.onMenu, required this.bell});
   final VoidCallback? onMenu;
+  final Widget bell;
 
   @override
   Widget build(BuildContext context) {
@@ -191,6 +223,7 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
+          bell,
           CircleAvatar(
             radius: 20,
             backgroundColor: AppColors.navy2,

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'notification_service.dart';
 
 /// One piece of homework for one class.
 class Homework {
@@ -93,6 +94,8 @@ class HomeworkService {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await NotificationService.toClassParents(schoolId, classId,
+        type: 'homework', title: 'New homework: ${subject.trim()}', body: task, section: 'Homework');
     return ref.id;
   }
 

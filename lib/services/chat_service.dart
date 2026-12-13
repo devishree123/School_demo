@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'notification_service.dart';
 
 /// A conversation between a child's parents and one teacher.
 class ChatThread {
@@ -152,6 +153,13 @@ class ChatService {
       'at': FieldValue.serverTimestamp(),
     });
     await batch.commit();
+    if (me.uid == to.teacherUid) {
+      await NotificationService.toParentOf(schoolId, to.studentUid,
+          type: 'message', title: 'Message from ${me.name}', body: body, section: 'Message teacher');
+    } else {
+      await NotificationService.toUser(schoolId, to.teacherUid,
+          type: 'message', title: 'Message from ${me.name} (parent of ${to.studentName})', body: body, section: 'Message parents');
+    }
   }
 
   /// Records that the signed-in person has read [t] up to now.

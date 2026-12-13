@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'notification_service.dart';
 
 /// One test or exam for one class and subject, e.g. "Unit Test 1 · Mathematics · Class 8 B · Term 1".
 class Assessment {
@@ -230,6 +231,10 @@ class MarksService {
       batch.update(d.reference, {'published': published, 'updatedAt': FieldValue.serverTimestamp()});
     }
     await batch.commit();
+    if (published) {
+      await NotificationService.toClassParents(schoolId, a.classId,
+          type: 'marks', title: 'Marks published: ${a.name} · ${a.subject}', body: '${a.term}, out of ${a.maxMarks}', section: 'Report card');
+    }
   }
 
   /// Removes [a] and all its marks.
