@@ -1277,43 +1277,88 @@ class _PaymentsPageState extends State<_PaymentsPage> {
 
 // ------------------------------------------------------------ 8. TEACHERS
 
-class _TeachersPage extends StatelessWidget {
+class _TeachersPage extends StatefulWidget {
   const _TeachersPage();
 
   @override
+  State<_TeachersPage> createState() => _TeachersPageState();
+}
+
+class _TeachersPageState extends State<_TeachersPage> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+  Future<List<ChatContact>>? _teachers;
+
+  @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Teachers', sub: 'Subject teachers for this class'),
-        ...List.generate(teachers.length, (i) {
-          final t = teachers[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: AppColors.tealSoft,
-                    child: Text(t[0].split(' ').last.substring(0, 1), style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700)),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(t[0], style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text(t[1], style: const TextStyle(color: AppColors.muted)),
-                      ],
-                    ),
-                  ),
-                ],
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        if (child != null && child.classId.isNotEmpty) {
+          _teachers ??= ChatService.parentContacts(child.schoolId, child.uid, child.name, child.classId);
+        }
+        return ListView(
+          padding: _pad,
+          children: [
+            _Title('Teachers', sub: child == null || child.classId.isEmpty ? 'Your child\'s teachers' : 'Teachers of ${TimetableService.labelFor(child.classId)}'),
+            if (c.hasError) _Card(child: Text('Could not load: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && child == null)
+              const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+            if (child != null && child.classId.isEmpty)
+              const _Card(child: Text('Your child has no class yet. Please ask the school office.')),
+            if (_teachers != null)
+              FutureBuilder<List<ChatContact>>(
+                future: _teachers,
+                builder: (context, t) {
+                  if (t.hasError) return _Card(child: Text('Could not load teachers: ${AuthService.friendly(t.error!)}'));
+                  if (!t.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  if (t.data!.isEmpty) return const _Card(child: Text('No teachers are assigned to this class yet.'));
+                  final list = t.data!;
+                  return Column(
+                    children: [
+                      for (var i = 0; i < list.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _Card(
+                            delayMs: i * 70,
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  backgroundColor: AppColors.tealSoft,
+                                  child: Text(list[i].teacherName.isEmpty ? '?' : list[i].teacherName.substring(0, 1).toUpperCase(),
+                                      style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700)),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(list[i].teacherName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                      // the label is "Name · subjects[, class teacher]"
+                                      Text(list[i].label.contains(' · ') ? list[i].label.substring(list[i].label.indexOf(' · ') + 3) : '',
+                                          style: const TextStyle(color: AppColors.muted)),
+                                    ],
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                                  label: const Text('Message'),
+                                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                                    builder: (_) => ChatScreen(schoolId: child!.schoolId, contact: list[i]),
+                                  )),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
-            ),
-          );
-        }),
-      ],
+          ],
+        );
+      },
     );
   }
 }

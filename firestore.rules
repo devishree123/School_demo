@@ -136,10 +136,13 @@ service cloud.firestore {
         allow read: if isOwner() || isAdminOf(schoolId);
       }
 
-      // Classes: which teacher teaches which subject to which students. Everyone in the
-      // school can read them; only that school's admin (or the owner) changes them.
+      // Classes: which teacher teaches which subject to which students. Teachers and the admin read all;
+      // a student reads their own class; a parent reads only their children's classes (users/{uid}.classIds).
+      // Only that school's admin (or the owner) changes them.
       match /classes/{classId} {
-        allow read: if isOwner() || isMemberOf(schoolId);
+        allow read: if isOwner() || isAdminOf(schoolId) || isTeacherIn(schoolId) ||
+          (isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == classId) ||
+          isParentInClass(classId);
         allow write: if isOwner() || isAdminOf(schoolId);
       }
 
