@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart';
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
@@ -560,16 +559,23 @@ bool _isNow(Period p) {
 }
 
 /// Today's periods from the live timetable (used on the student home page).
-class _TodayClasses extends StatelessWidget {
+class _TodayClasses extends StatefulWidget {
   const _TodayClasses();
 
   @override
+  State<_TodayClasses> createState() => _TodayClassesState();
+}
+
+class _TodayClassesState extends State<_TodayClasses> {
+  final _classId = _myClassId();
+  late final _week = _classId == null ? null : TimetableService.watch(AuthService.profile!.schoolId!, _classId);
+
+  @override
   Widget build(BuildContext context) {
-    final classId = _myClassId();
-    if (classId == null) return const Text('Your class is not set yet.', style: TextStyle(color: AppColors.muted));
+    if (_week == null) return const Text('Your class is not set yet.', style: TextStyle(color: AppColors.muted));
     final today = TimetableService.today();
     return StreamBuilder<Map<String, List<Period>>>(
-      stream: TimetableService.watch(AuthService.profile!.schoolId!, classId),
+      stream: _week,
       builder: (context, snap) {
         if (snap.hasError) return Text(AuthService.friendly(snap.error!));
         if (!snap.hasData) return const LinearProgressIndicator();
@@ -594,10 +600,13 @@ class StudentTimetableTab extends StatefulWidget {
 
 class _StudentTimetableTabState extends State<StudentTimetableTab> {
   String _day = TimetableService.today();
+  final _classId = _myClassId();
+  late final _week = _classId == null ? null : TimetableService.watch(AuthService.profile!.schoolId!, _classId);
+  final _events = _myEvents();
 
   @override
   Widget build(BuildContext context) {
-    final classId = _myClassId();
+    final classId = _classId;
     return ListView(
       padding: _pad,
       children: [
@@ -606,7 +615,7 @@ class _StudentTimetableTabState extends State<StudentTimetableTab> {
           const Text('Ask your school to add your class and section.', style: TextStyle(color: AppColors.muted))
         else
           StreamBuilder<Map<String, List<Period>>>(
-            stream: TimetableService.watch(AuthService.profile!.schoolId!, classId),
+            stream: _week,
             builder: (context, snap) {
               if (snap.hasError) return Text(AuthService.friendly(snap.error!));
               if (!snap.hasData) return const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
@@ -644,19 +653,37 @@ class _StudentTimetableTabState extends State<StudentTimetableTab> {
           ),
         const SizedBox(height: 8),
         _title('Exams coming up'),
-        ...examPlanner.map((e) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: TiltCard(
-                child: Row(
-                  children: [
-                    const Icon(Icons.event_note_rounded, color: AppColors.gold),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(e[0], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
-                    Text('${e[1]} · ${e[2]}', style: const TextStyle(color: AppColors.muted)),
-                  ],
-                ),
-              ),
-            )),
+        StreamBuilder<List<SchoolEvent>>(
+          stream: _events,
+          builder: (context, snap) {
+            if (snap.hasError) return Text(AuthService.friendly(snap.error!));
+            if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+            final exams = [for (final e in snap.data!) if (e.isExam) e];
+            if (exams.isEmpty) return const Text('No exams planned yet.', style: TextStyle(color: AppColors.muted));
+            return Column(
+              children: [
+                for (final e in exams)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TiltCard(
+                      child: Row(
+                        children: [
+                          const Icon(Icons.event_note_rounded, color: AppColors.gold),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(e.subject.isEmpty ? e.title : '${e.subject} · ${e.title}',
+                                style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                          ),
+                          Text('${shortDate(e.date)}${e.time.isEmpty ? '' : ' · ${e.time}'}',
+                              style: const TextStyle(color: AppColors.muted)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ],
     );
   }
