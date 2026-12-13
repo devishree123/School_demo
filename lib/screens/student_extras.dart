@@ -8,6 +8,7 @@ import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/event_service.dart';
 import '../services/homework_service.dart';
+import '../services/marks_service.dart';
 import '../services/progress_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -378,71 +379,142 @@ class _StudentHomeworkTabState extends State<StudentHomeworkTab> {
 
 // ------------------------------------------------------------ MARKS
 
-class StudentMarksTab extends StatelessWidget {
+class StudentMarksTab extends StatefulWidget {
   const StudentMarksTab({super.key});
 
-  Color _color(int m) => m >= 90 ? const Color(0xFF16A34A) : (m >= 75 ? AppColors.teal : AppColors.gold);
+  @override
+  State<StudentMarksTab> createState() => _StudentMarksTabState();
+}
+
+class _StudentMarksTabState extends State<StudentMarksTab> {
+  final _p = AuthService.profile;
+  late final Stream<List<Mark>>? _marks =
+      _p?.schoolId == null ? null : MarksService.watchStudentMarks(_p!.schoolId!, _p.uid);
+  String? _term;
+
+  Color _color(double pct) => pct >= 90 ? const Color(0xFF16A34A) : (pct >= 75 ? AppColors.teal : (pct >= 50 ? AppColors.gold : AppColors.danger));
+
+  String _num(num n) => n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(1);
 
   @override
   Widget build(BuildContext context) {
-    final marks = reportCard.map((r) => int.parse(r[1])).toList();
-    final avg = marks.reduce((a, b) => a + b) / marks.length;
-    final best = reportCard[marks.indexOf(marks.reduce((a, b) => a > b ? a : b))][0];
-    return ListView(
-      padding: _pad,
-      children: [
-        _title('My marks', 'Latest report card'),
-        Row(
+    if (_marks == null) return ListView(padding: _pad, children: [_title('My marks')]);
+    return StreamBuilder<List<Mark>>(
+      stream: _marks,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return ListView(padding: _pad, children: [_title('My marks'), Text('Could not load marks: ${AuthService.friendly(snap.error!)}')]);
+        }
+        if (!snap.hasData) return ListView(padding: _pad, children: [_title('My marks'), const LinearProgressIndicator(minHeight: 2)]);
+        final card = MarksService.reportCard(snap.data!);
+        if (card.isEmpty) {
+          return ListView(padding: _pad, children: [
+            _title('My marks', 'Report card'),
+            const Text('No results yet. Marks show here once your teacher publishes them.', style: TextStyle(color: AppColors.muted)),
+          ]);
+        }
+        final term = card.containsKey(_term) ? _term! : card.keys.last;
+        final rows = card[term]!;
+        final got = rows.fold<num>(0, (a, r) => a + r.obtained);
+        final max = rows.fold<num>(0, (a, r) => a + r.max);
+        final overall = max == 0 ? 0.0 : got * 100 / max;
+        final best = (rows.toList()..sort((a, b) => b.percent.compareTo(a.percent))).first;
+        final tests = [for (final m in snap.data!) if (m.term == term) m]
+          ..sort((a, b) => a.subject == b.subject ? a.name.compareTo(b.name) : a.subject.compareTo(b.subject));
+        return ListView(
+          padding: _pad,
           children: [
-            Expanded(
-              child: TiltCard(
-                child: Column(children: [
-                  Text(avg.toStringAsFixed(1), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                  const Text('Average', style: TextStyle(color: AppColors.muted)),
+            _title('My marks', 'Report card · published results only'),
+            if (card.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Wrap(spacing: 8, children: [
+                  for (final t in card.keys) ChoiceChip(label: Text(t), selected: t == term, onSelected: (_) => setState(() => _term = t)),
                 ]),
               ),
+            Row(
+              children: [
+                Expanded(
+                  child: TiltCard(
+                    child: Column(children: [
+                      Text('${overall.round()}%', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                      Text('Overall · ${MarksService.grade(overall)}', style: const TextStyle(color: AppColors.muted)),
+                    ]),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TiltCard(
+                    child: Column(children: [
+                      Text(best.subject,
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy), textAlign: TextAlign.center),
+                      const Text('Best subject', style: TextStyle(color: AppColors.muted)),
+                    ]),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TiltCard(
-                child: Column(children: [
-                  Text(best, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy), textAlign: TextAlign.center),
-                  const Text('Best subject', style: TextStyle(color: AppColors.muted)),
-                ]),
+            const SizedBox(height: 12),
+            TiltCard(
+              child: Column(
+                children: [
+                  for (final r in rows)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 110, child: Text(r.subject, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: r.percent / 100,
+                                minHeight: 12,
+                                backgroundColor: AppColors.tealSoft,
+                                valueColor: AlwaysStoppedAnimation(_color(r.percent)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 70,
+                            child: Text('${r.percent.round()}% · ${r.grade}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TiltCard(
-          child: Column(
-            children: [
-              for (final r in reportCard)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
+            const SizedBox(height: 16),
+            _title('Tests', term),
+            for (final m in tests)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: TiltCard(
                   child: Row(
                     children: [
-                      SizedBox(width: 110, child: Text(r[0], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
                       Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: int.parse(r[1]) / 100,
-                            minHeight: 12,
-                            backgroundColor: AppColors.tealSoft,
-                            valueColor: AlwaysStoppedAnimation(_color(int.parse(r[1]))),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${m.subject} · ${m.name}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            if (m.remark.isNotEmpty)
+                              Text('"${m.remark}"', style: const TextStyle(color: AppColors.muted, fontStyle: FontStyle.italic)),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      SizedBox(width: 56, child: Text('${r[1]} · ${r[2]}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                      Text(
+                        m.absent ? 'Absent' : (m.marks == null ? 'Not entered' : '${_num(m.marks!)} / ${_num(m.maxMarks)}'),
+                        style: TextStyle(fontWeight: FontWeight.w800, color: m.absent ? AppColors.danger : AppColors.navy),
+                      ),
                     ],
                   ),
                 ),
-            ],
-          ),
-        ),
-      ],
+              ),
+          ],
+        );
+      },
     );
   }
 }
