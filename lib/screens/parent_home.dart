@@ -4,12 +4,13 @@ import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 
-import '../data/mock_data.dart';
+import '../data/mock_data.dart' hide LeaveRequest;
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/homework_service.dart';
+import '../services/leave_service.dart';
 import '../services/marks_service.dart';
 import '../services/parent_link_service.dart';
 import '../services/timetable_service.dart';
@@ -1377,39 +1378,200 @@ class _ParentInboxState extends State<_ParentInbox> {
 
 // ------------------------------------------------------------ 12. REQUEST LEAVE
 
-class _LeavePage extends StatelessWidget {
+class _LeavePage extends StatefulWidget {
   const _LeavePage();
 
   @override
+  State<_LeavePage> createState() => _LeavePageState();
+}
+
+/// Colour for a leave status.
+Color _leaveColor(String status) => switch (status) {
+      LeaveService.approved => AppColors.teal,
+      LeaveService.rejected => AppColors.danger,
+      LeaveService.cancelled => AppColors.muted,
+      _ => AppColors.gold,
+    };
+
+String _leaveLabel(String status) => status.isEmpty ? '' : '${status[0].toUpperCase()}${status.substring(1)}';
+
+class _LeavePageState extends State<_LeavePage> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+  Stream<List<LeaveRequest>>? _requests;
+  final _reason = TextEditingController();
+  DateTime? _from;
+  DateTime? _to;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(bool first) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = await showDatePicker(
+      context: context,
+      initialDate: (first ? _from : _to) ?? _from ?? today,
+      firstDate: today.subtract(const Duration(days: 30)), // leave already taken can be reported too
+      lastDate: today.add(const Duration(days: 180)),
+    );
+    if (d == null) return;
+    setState(() {
+      if (first) {
+        _from = d;
+        if (_to == null || _to!.isBefore(d)) _to = d;
+      } else {
+        _to = d;
+        if (_from == null || _from!.isAfter(d)) _from = d;
+      }
+    });
+  }
+
+  Future<void> _send(LinkedChild child) async {
+    if (_from == null || _to == null || _reason.text.trim().isEmpty) {
+      _demo(context, 'Pick the dates and write a reason.');
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await LeaveService.request(
+        schoolId: child.schoolId,
+        studentUid: child.uid,
+        studentName: child.name,
+        classId: child.classId,
+        from: _from!,
+        to: _to!,
+        reason: _reason.text,
+      );
+      ActivityLog.log('Requested leave', detail: '${LeaveService.dateKey(_from!)} to ${LeaveService.dateKey(_to!)} · ${_reason.text.trim()}');
+      if (mounted) {
+        _demo(context, 'Leave request sent to the class teacher');
+        setState(() {
+          _from = null;
+          _to = null;
+          _reason.clear();
+        });
+      }
+    } catch (e) {
+      if (mounted) _demo(context, e is ArgumentError ? '${e.message}' : AuthService.friendly(e));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _cancel(LinkedChild child, LeaveRequest r) async {
+    try {
+      await LeaveService.cancel(child.schoolId, r.id);
+      ActivityLog.log('Cancelled a leave request', detail: '${r.from} to ${r.to}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final from = TextEditingController();
-    final reason = TextEditingController();
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Request leave', sub: 'Leave for your child'),
-        _Card(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(controller: from, decoration: const InputDecoration(labelText: 'From date (dd/mm/yyyy)')),
-              const SizedBox(height: 12),
-              TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason')),
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () {
-                    ActivityLog.log('Requested leave', detail: '${from.text.trim()} · ${reason.text.trim()}');
-                    _demo(context, 'Leave request sent to the school (demo)');
-                  },
-                  child: const Text('Send request'),
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        if (child != null) _requests ??= LeaveService.watchForChild(child.schoolId, child.uid);
+        return ListView(
+          padding: _pad,
+          children: [
+            _Title('Request leave', sub: child == null ? 'Leave for your child' : 'Leave for ${child.name}'),
+            if (c.hasError) _Card(child: Text('Could not load: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && child == null)
+              const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+            if (child != null && child.classId.isEmpty)
+              const _Card(child: Text('Your child has no class yet. Please ask the school office.')),
+            if (child != null && child.classId.isNotEmpty) ...[
+              _Card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _pick(true),
+                            icon: const Icon(Icons.event, size: 18),
+                            label: Text(_from == null ? 'From' : 'From ${LeaveService.dateKey(_from!)}'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _pick(false),
+                            icon: const Icon(Icons.event, size: 18),
+                            label: Text(_to == null ? 'To' : 'To ${LeaveService.dateKey(_to!)}'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(controller: _reason, maxLength: 500, maxLines: 3, decoration: const InputDecoration(labelText: 'Reason')),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                        onPressed: _sending ? null : () => _send(child),
+                        child: const Text('Send request'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              const SizedBox(height: 16),
+              const Text('Your requests', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy)),
+              const SizedBox(height: 8),
+              StreamBuilder<List<LeaveRequest>>(
+                stream: _requests,
+                builder: (context, snap) {
+                  if (snap.hasError) return _Card(child: Text('Could not load requests: ${AuthService.friendly(snap.error!)}'));
+                  if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  if (snap.data!.isEmpty) return const _Card(child: Text('No leave requests yet.'));
+                  return Column(
+                    children: [
+                      for (final r in snap.data!)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _Card(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(r.from == r.to ? r.from : '${r.from} to ${r.to} (${r.days} days)',
+                                          style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                      Text(r.reason, style: const TextStyle(color: AppColors.muted)),
+                                      if (r.decidedByName.isNotEmpty)
+                                        Text('${_leaveLabel(r.status)} by ${r.decidedByName}${r.teacherNote.isEmpty ? '' : ': ${r.teacherNote}'}',
+                                            style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                                    ],
+                                  ),
+                                ),
+                                Chip(
+                                  label: Text(_leaveLabel(r.status)),
+                                  labelStyle: TextStyle(color: _leaveColor(r.status), fontWeight: FontWeight.w700),
+                                ),
+                                if (r.status == LeaveService.pending)
+                                  IconButton(tooltip: 'Cancel request', icon: const Icon(Icons.close), onPressed: () => _cancel(child, r)),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
             ],
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

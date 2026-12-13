@@ -176,7 +176,8 @@ service cloud.firestore {
         function studentOf() {
           return recId.split('_')[0];
         }
-        allow read: if isOwner() || isAdminOf(schoolId) ||
+        // resource == null: a month with nothing marked yet holds nothing, so checking for it is allowed.
+        allow read: if resource == null || isOwner() || isAdminOf(schoolId) ||
           (signedIn() && request.auth.uid == studentOf()) ||
           (isParentOf(studentOf()) && myProfile().schoolId == schoolId) ||
           (resource != null && isInChargeOf(resource.data.classId));
@@ -298,6 +299,43 @@ service cloud.firestore {
           (isOwner() || isAdminOf(schoolId) || (isTeacherIn(schoolId) && testAfter().teacherUid == request.auth.uid));
         allow delete: if isOwner() || isAdminOf(schoolId) ||
           (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
+      }
+
+      // ---- Leave requests ----
+
+      // leaveRequests/{id}: a parent asks for their own child (in that child's class); they may cancel it while
+      // pending. The class in-charge (or the admin / owner) approves or rejects a pending request.
+      // The child's parents, the class's teachers and the admin read it.
+      match /leaveRequests/{leaveId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId) ||
+          (signedIn() && resource.data.studentUid == request.auth.uid) ||
+          (isTeacherIn(schoolId) && (teachesClass(resource.data.classId) || isInChargeOf(resource.data.classId)));
+        allow create: if request.resource.data.keys().hasOnly(['studentUid', 'studentName', 'classId', 'parentUid', 'parentName',
+                                                               'from', 'to', 'days', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+          isParentOf(request.resource.data.studentUid) && myProfile().schoolId == schoolId &&
+          request.resource.data.classId in myProfile().get('classIds', []) &&
+          request.resource.data.studentUid in get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(request.resource.data.classId)).data.get('studentUids', []) &&
+          request.resource.data.parentUid == request.auth.uid &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.from is string && request.resource.data.from.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          request.resource.data.to is string && request.resource.data.to.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          request.resource.data.from <= request.resource.data.to &&
+          request.resource.data.days is int && request.resource.data.days >= 1 && request.resource.data.days <= 60 &&
+          request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 500;
+        allow update: if resource.data.status == 'pending' && (
+          // the class in-charge or admin decides
+          ((isOwner() || isAdminOf(schoolId) || isInChargeOf(resource.data.classId)) &&
+           request.resource.data.status in ['approved', 'rejected'] &&
+           request.resource.data.decidedBy == request.auth.uid &&
+           request.resource.data.get('teacherNote', '') is string && request.resource.data.get('teacherNote', '').size() <= 300 &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'teacherNote', 'updatedAt'])) ||
+          // a parent of the child cancels
+          (isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId &&
+           request.resource.data.status == 'cancelled' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])));
+        allow delete: if isOwner() || isAdminOf(schoolId);
       }
 
       // ---- Parent-teacher messages ----

@@ -12,7 +12,7 @@ typedef ClassStudent = ({String uid, String name, String rollNo});
 /// Each save also writes a private month record per student, which is what parents read
 /// (they never see classmates' attendance):
 ///   schools/{schoolId}/studentAttendance/{studentUid}_{yyyy-MM}
-///   { studentUid, classId, month: "2026-12", days: {"7": "Present", "8": "Absent"}, updatedAt }
+///   { studentUid, classId, month: "2026-12", days: {"7": "Present", "8": "Absent", "9": "Leave"}, updatedAt }
 /// Only the class in-charge (or the school admin) can save; the rules check this.
 class AttendanceService {
   static String dateKey(DateTime d) =>
@@ -47,7 +47,9 @@ class AttendanceService {
       AuthService.db.collection('schools').doc(schoolId).collection('studentAttendance').doc('${studentUid}_${monthKey(month)}');
 
   /// Saves the class's attendance for [day], and each student's own month record, in one batch.
-  static Future<void> save(String schoolId, String classId, DateTime day, List<ClassStudent> students, Map<String, bool> present) {
+  /// Children in [onLeave] (approved leave that day) who are absent are recorded as "Leave".
+  static Future<void> save(String schoolId, String classId, DateTime day, List<ClassStudent> students, Map<String, bool> present,
+      {Set<String> onLeave = const {}}) {
     final batch = AuthService.db.batch();
     batch.set(_doc(schoolId, classId, day), {
       'classId': classId,
@@ -65,7 +67,7 @@ class AttendanceService {
           'studentUid': s.uid,
           'classId': classId,
           'month': monthKey(day),
-          'days': {'${day.day}': (present[s.uid] ?? true) ? 'Present' : 'Absent'},
+          'days': {'${day.day}': (present[s.uid] ?? true) ? 'Present' : (onLeave.contains(s.uid) ? 'Leave' : 'Absent')},
           'updatedAt': FieldValue.serverTimestamp(),
         },
         SetOptions(merge: true), // merges into the month's other days

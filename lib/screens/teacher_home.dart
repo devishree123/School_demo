@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart';
+import '../data/mock_data.dart' hide LeaveRequest;
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/homework_service.dart';
+import '../services/leave_service.dart';
 import '../services/marks_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -33,6 +34,7 @@ const _sections = <_Section>[
   _Section('Timetable', Icons.schedule_rounded),
   _Section('Message parents', Icons.chat_bubble_outline_rounded),
   _Section('Student reviews', Icons.star_rounded),
+  _Section('Leave requests', Icons.beach_access_outlined),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -86,6 +88,8 @@ class _TeacherHomeState extends State<TeacherHome> {
         return const _TimetablePage();
       case 6:
         return const _StudentReviewsPage();
+      case 7:
+        return const _LeaveRequestsPage();
       default:
         return const _MessageParentsPage();
     }
@@ -415,13 +419,21 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
     }
   }
 
+  /// Children on approved leave on [_day] (from leave requests).
+  Set<String> _onLeave = const {};
+
   Future<void> _loadDay() async {
     setState(() => _loading = true);
     final saved = await AttendanceService.load(_schoolId, _classId, _day);
+    Set<String> onLeave = const {};
+    try {
+      onLeave = await LeaveService.onLeave(_schoolId, _classId, _day);
+    } catch (_) {} // attendance still works if leave requests cannot be read
     if (!mounted) return;
     setState(() {
       _savedBefore = saved != null;
-      _present = {for (final s in _students) s.uid: saved?[s.uid] ?? true};
+      _onLeave = onLeave;
+      _present = {for (final s in _students) s.uid: saved?[s.uid] ?? !onLeave.contains(s.uid)};
       _dirty = false;
       _loading = false;
     });
@@ -443,7 +455,7 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await AttendanceService.save(_schoolId, _classId, _day, _students, _present);
+      await AttendanceService.save(_schoolId, _classId, _day, _students, _present, onLeave: _onLeave);
       final absent = _students.where((s) => _present[s.uid] == false).map((s) => s.name).toList();
       ActivityLog.log('Saved attendance',
           detail: '${TimetableService.labelFor(_classId)} · ${AttendanceService.dateKey(_day)} · '
@@ -545,7 +557,7 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
                 ),
                 title: Text(_students[i].name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
                 subtitle: Text(
-                  _present[_students[i].uid] != false ? 'Present' : 'Absent',
+                  _present[_students[i].uid] != false ? 'Present' : (_onLeave.contains(_students[i].uid) ? 'On leave' : 'Absent'),
                   style: TextStyle(color: _present[_students[i].uid] != false ? AppColors.teal : AppColors.danger),
                 ),
                 value: _present[_students[i].uid] != false,
@@ -1534,6 +1546,132 @@ class _MessageParentsPageState extends State<_MessageParentsPage> {
           emptyText: 'No conversations yet. Tap "New message" to write to a parent.',
         ),
       ],
+    );
+  }
+}
+
+// ------------------------------------------------------------ 8. LEAVE REQUESTS
+
+/// Leave requests for the class this teacher is in charge of: approve or reject.
+class _LeaveRequestsPage extends StatefulWidget {
+  const _LeaveRequestsPage();
+
+  @override
+  State<_LeaveRequestsPage> createState() => _LeaveRequestsPageState();
+}
+
+class _LeaveRequestsPageState extends State<_LeaveRequestsPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final Future<String> _classId = TimetableService.teacherInfo().then((t) => t.inChargeOf);
+  Stream<List<LeaveRequest>>? _requests;
+
+  Future<void> _decide(LeaveRequest r, bool approve) async {
+    final note = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(approve ? 'Approve leave?' : 'Reject leave?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${r.studentName}: ${r.from == r.to ? r.from : '${r.from} to ${r.to}'}'),
+            const SizedBox(height: 8),
+            TextField(controller: note, maxLength: 300, decoration: const InputDecoration(labelText: 'Note to the parent (optional)')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: approve ? null : FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(approve ? 'Approve' : 'Reject'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await LeaveService.decide(_schoolId, r, approve: approve, note: note.text);
+      ActivityLog.log(approve ? 'Approved leave' : 'Rejected leave', detail: '${r.studentName} · ${r.from} to ${r.to}');
+      if (mounted) _demo(context, approve ? 'Leave approved for ${r.studentName}' : 'Leave rejected for ${r.studentName}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String>(
+      future: _classId,
+      builder: (context, c) {
+        final classId = c.data ?? '';
+        if (classId.isNotEmpty) _requests ??= LeaveService.watchForClass(_schoolId, classId);
+        return ListView(
+          padding: _pad,
+          children: [
+            _Title('Leave requests', sub: classId.isEmpty ? 'For your class' : 'For ${TimetableService.labelFor(classId)}'),
+            if (c.hasError) _Card(child: Text('Could not load: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && classId.isEmpty)
+              const _Card(child: Text('Leave requests go to the class teacher. You are not the class teacher of any class.')),
+            if (classId.isNotEmpty)
+              StreamBuilder<List<LeaveRequest>>(
+                stream: _requests,
+                builder: (context, snap) {
+                  if (snap.hasError) return _Card(child: Text('Could not load requests: ${AuthService.friendly(snap.error!)}'));
+                  if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  // Pending first, then the rest, newest first within each.
+                  final list = [...snap.data!]..sort((a, b) {
+                      final pa = a.status == LeaveService.pending ? 0 : 1, pb = b.status == LeaveService.pending ? 0 : 1;
+                      return pa != pb ? pa.compareTo(pb) : (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0));
+                    });
+                  if (list.isEmpty) return const _Card(child: Text('No leave requests yet.'));
+                  return Column(
+                    children: [
+                      for (final r in list)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _Card(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(r.studentName, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                                    ),
+                                    Chip(label: Text(r.status[0].toUpperCase() + r.status.substring(1))),
+                                  ],
+                                ),
+                                Text(r.from == r.to ? r.from : '${r.from} to ${r.to} (${r.days} days)',
+                                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                                Text(r.reason, style: const TextStyle(color: AppColors.muted)),
+                                Text('From ${r.parentName}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                                if (r.teacherNote.isNotEmpty)
+                                  Text('Your note: ${r.teacherNote}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                                if (r.status == LeaveService.pending)
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        OutlinedButton(onPressed: () => _decide(r, false), child: const Text('Reject')),
+                                        FilledButton(onPressed: () => _decide(r, true), child: const Text('Approve')),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        );
+      },
     );
   }
 }
