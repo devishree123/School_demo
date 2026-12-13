@@ -15,6 +15,7 @@ import '../services/leave_service.dart';
 import '../services/marks_service.dart';
 import '../services/meeting_service.dart';
 import '../services/parent_link_service.dart';
+import '../services/progress_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -2136,51 +2137,134 @@ class _BusPage extends StatelessWidget {
 
 // ------------------------------------------------------------ 16. PROGRESS
 
-class _ProgressPage extends StatelessWidget {
+/// The child's progress, worked out from attendance, homework and published marks.
+Future<Progress?> _childProgress() async {
+  final c = await ParentLinkService.myChild();
+  if (c == null) return null;
+  return ProgressService.load(c.schoolId, c.uid, c.classId);
+}
+
+Widget _badgeFor(ProgressBadge b) => switch (b.kind) {
+      'attendance' => _Badge(Icons.verified_rounded, b.text, const Color(0xFF16A34A)),
+      'homework' => _Badge(Icons.local_fire_department_rounded, b.text, const Color(0xFFF97316)),
+      'subject' => _Badge(Icons.emoji_events_rounded, b.text, const Color(0xFFF59E0B)),
+      'improving' => _Badge(Icons.trending_up_rounded, b.text, const Color(0xFF2563EB)),
+      _ => _Badge(Icons.star_rounded, b.text, const Color(0xFF7C3AED)),
+    };
+
+class _ProgressPage extends StatefulWidget {
   const _ProgressPage();
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Progress', sub: 'Marks by subject (Term 1)'),
-        ...List.generate(reportCard.length, (i) {
-          final r = reportCard[i];
-          final marks = int.tryParse(r[1]) ?? 0;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Row(
-                children: [
-                  SizedBox(width: 110, child: Text(r[0], style: const TextStyle(fontWeight: FontWeight.w600))),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: marks / 100),
-                        duration: const Duration(milliseconds: 800),
-                        curve: Curves.easeOutCubic,
-                        builder: (_, v, _) => LinearProgressIndicator(
-                          value: v,
-                          minHeight: 10,
-                          color: AppColors.teal,
-                          backgroundColor: AppColors.tealSoft,
-                        ),
-                      ),
+  State<_ProgressPage> createState() => _ProgressPageState();
+}
+
+class _ProgressPageState extends State<_ProgressPage> {
+  late Future<Progress?> _p = _childProgress();
+
+  Widget _bar(String label, double? pct, String detail, int i) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _Card(
+          delayMs: i * 70,
+          child: Row(
+            children: [
+              SizedBox(width: 110, child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: (pct ?? 0) / 100),
+                    duration: const Duration(milliseconds: 800),
+                    curve: Curves.easeOutCubic,
+                    builder: (_, v, _) => LinearProgressIndicator(
+                      value: v,
+                      minHeight: 10,
+                      color: AppColors.teal,
+                      backgroundColor: AppColors.tealSoft,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Text('$marks', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
-                ],
+                ),
               ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 90,
+                child: Text(pct == null ? detail : '${pct.round()}%${detail.isEmpty ? '' : ' · $detail'}',
+                    textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+        onRefresh: () async {
+          setState(() => _p = _childProgress());
+          await _p;
+        },
+        child: FutureBuilder<Progress?>(
+          future: _p,
+          builder: (context, snap) {
+            final p = snap.data;
+            return ListView(
+              padding: _pad,
+              children: [
+                const _Title('Progress', sub: 'From attendance (last 3 months), homework and published marks'),
+                if (snap.hasError) _Card(child: Text('Could not load progress: ${AuthService.friendly(snap.error!)}')),
+                if (snap.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+                if (snap.connectionState == ConnectionState.done && !snap.hasError && p == null)
+                  const _Card(child: Text('Your child is not linked to your login yet.')),
+                if (p != null) ...[
+                  _bar('Attendance', p.attendancePct, p.attendanceDays == 0 ? 'Not marked' : '', 0),
+                  _bar('Homework', p.homeworkPct, p.homeworkTotal == 0 ? 'None yet' : '${p.homeworkDone}/${p.homeworkTotal}', 1),
+                  _bar('Marks', p.marksPct, p.marksPct == null ? 'No results' : MarksService.grade(p.marksPct!), 2),
+                  const SizedBox(height: 10),
+                  const _Title('Badges'),
+                  if (p.badges.isEmpty)
+                    const _Card(child: Text('No badges yet. They are earned for full attendance, finishing homework and good marks.'))
+                  else
+                    Wrap(spacing: 10, runSpacing: 10, children: [for (final b in p.badges) _badgeFor(b)]),
+                  if (p.subjects.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    const _Title('Marks by subject'),
+                    for (final (i, e) in p.subjects.entries.indexed) _bar(e.key, e.value, MarksService.grade(e.value), i),
+                  ],
+                  if (p.terms.length > 1) ...[
+                    const SizedBox(height: 20),
+                    const _Title('Term by term'),
+                    for (final (i, e) in p.terms.entries.indexed) _bar(e.key, e.value, MarksService.grade(e.value), i),
+                  ],
+                ],
+              ],
+            );
+          },
+        ),
+      );
+}
+
+/// Home "Achievements": the badges the child has earned.
+class _HomeBadges extends StatefulWidget {
+  const _HomeBadges();
+
+  @override
+  State<_HomeBadges> createState() => _HomeBadgesState();
+}
+
+class _HomeBadgesState extends State<_HomeBadges> {
+  final _p = _childProgress();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Progress?>(
+        future: _p,
+        builder: (context, snap) {
+          final badges = snap.data?.badges ?? const <ProgressBadge>[];
+          if (snap.connectionState != ConnectionState.done) return const LinearProgressIndicator(minHeight: 2);
+          if (badges.isEmpty) {
+            return const Text('No badges yet. Keep coming to school and finishing homework!', style: TextStyle(color: AppColors.muted));
+          }
+          return Wrap(spacing: 10, runSpacing: 10, children: [for (final b in badges) _badgeFor(b)]);
+        },
+      );
 }
 
 class _InfoRow extends StatelessWidget {
@@ -2370,15 +2454,7 @@ List<Widget> _homeExtras() {
 
     const SizedBox(height: 20),
     const _Title('Achievements'),
-    const Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        _Badge(Icons.emoji_events_rounded, 'Top in Computer', Color(0xFFF59E0B)),
-        _Badge(Icons.verified_rounded, 'Full attendance week', Color(0xFF16A34A)),
-        _Badge(Icons.local_fire_department_rounded, '5-day homework streak', Color(0xFFF97316)),
-      ],
-    ),
+    const _HomeBadges(),
 
     const SizedBox(height: 20),
     const _Title('Your teacher'),
