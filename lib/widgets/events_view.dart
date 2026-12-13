@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/event_service.dart';
+import '../services/file_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
+import 'file_chips.dart';
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -78,8 +80,28 @@ class _EventTile extends StatelessWidget {
     if (ok != true || schoolId == null) return;
     try {
       await EventService.delete(schoolId!, e.id);
+      await FileService.removeAll(e.photos);
     } catch (err) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete: $err')));
+    }
+  }
+
+  Future<void> _addPhoto(BuildContext context) async {
+    try {
+      await FileService.addEventPhoto(schoolId!, e.id, e.photos.length);
+    } catch (err) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(err is StateError ? err.message : 'Could not add the photo: $err')));
+      }
+    }
+  }
+
+  Future<void> _removePhoto(BuildContext context, StoredFile p) async {
+    try {
+      await FileService.remove(schoolId!, 'events', e.id, 'photos', p);
+    } catch (err) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not remove: $err')));
     }
   }
 
@@ -117,6 +139,17 @@ class _EventTile extends StatelessWidget {
                   Text(sub, style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
                   if (e.description.isNotEmpty)
                     Padding(padding: const EdgeInsets.only(top: 4), child: Text(e.description, style: const TextStyle(fontSize: 13))),
+                  PhotoStrip(
+                    photos: e.photos,
+                    onRemove: canDelete && schoolId != null ? (p) => _removePhoto(context, p) : null,
+                  ),
+                  if (canDelete && schoolId != null && FileService.enabled && e.photos.length < FileService.maxFilesPerItem)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                      onPressed: () => _addPhoto(context),
+                      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                      label: const Text('Add photo'),
+                    ),
                 ],
               ),
             ),

@@ -1,0 +1,67 @@
+rules_version = '2';
+
+// Firebase Storage: homework files and event photos.
+// Access follows the Firestore records (read with firestore.get), so the same people who can see a
+// homework or event can open its files, and only its author (or the school admin) can add or remove them.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function profile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdminOf(schoolId) {
+      return signedIn() && profile().role == 'schoolAdmin' && profile().schoolId == schoolId;
+    }
+
+    function isOwner() {
+      return signedIn() && profile().role == 'superadmin';
+    }
+
+    function canSeeClass(schoolId, classId) {
+      return signedIn() && profile().schoolId == schoolId && (
+        (profile().role == 'teacher') ||
+        (profile().role == 'parent' && classId in profile().get('classIds', [])) ||
+        (profile().role == 'student' && profile().get('classId', '') == classId));
+    }
+
+    // Homework files: PDF, images, Office documents, text; up to 10 MB.
+    match /schools/{schoolId}/homework/{homeworkId}/{fileName} {
+      function hw() {
+        return firestore.get(/databases/(default)/documents/schools/$(schoolId)/homework/$(homeworkId)).data;
+      }
+      allow read: if isOwner() || isAdminOf(schoolId) || canSeeClass(schoolId, hw().classId);
+      allow create: if (isOwner() || isAdminOf(schoolId) ||
+                        (signedIn() && profile().schoolId == schoolId && hw().teacherUid == request.auth.uid)) &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('application/pdf|image/(jpeg|png|webp)|application/msword|application/vnd\\.openxmlformats-officedocument\\..*|application/vnd\\.ms-(excel|powerpoint)|text/plain');
+      allow delete: if isOwner() || isAdminOf(schoolId) ||
+        (signedIn() && profile().schoolId == schoolId && hw().teacherUid == request.auth.uid);
+    }
+
+    // Event photos: images up to 5 MB.
+    match /schools/{schoolId}/events/{eventId}/{fileName} {
+      function ev() {
+        return firestore.get(/databases/(default)/documents/schools/$(schoolId)/events/$(eventId)).data;
+      }
+      allow read: if isOwner() || isAdminOf(schoolId) ||
+        (signedIn() && profile().schoolId == schoolId && ev().audience == 'school') ||
+        canSeeClass(schoolId, ev().audience);
+      allow create: if (isOwner() || isAdminOf(schoolId) ||
+                        (signedIn() && profile().schoolId == schoolId && ev().createdBy == request.auth.uid)) &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if isOwner() || isAdminOf(schoolId) ||
+        (signedIn() && profile().schoolId == schoolId && ev().createdBy == request.auth.uid);
+    }
+
+    // Everything else is closed.
+    match /{all=**} {
+      allow read, write: if false;
+    }
+  }
+}

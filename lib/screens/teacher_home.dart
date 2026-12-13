@@ -9,6 +9,7 @@ import '../services/auth_service.dart';
 import '../services/bus_service.dart';
 import '../services/chat_service.dart';
 import '../services/event_service.dart';
+import '../services/file_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
@@ -19,6 +20,7 @@ import '../theme.dart';
 import '../widgets/bus_map.dart';
 import '../widgets/chat_view.dart';
 import '../widgets/events_view.dart';
+import '../widgets/file_chips.dart';
 import '../widgets/notifications_view.dart';
 import '../widgets/motion.dart';
 
@@ -755,6 +757,24 @@ class _HomeworkPageState extends State<_HomeworkPage> {
     }
   }
 
+  Future<void> _attach(Homework h) async {
+    try {
+      if (await FileService.attachToHomework(_schoolId, h.id, h.attachments.length)) {
+        ActivityLog.log('Attached a homework file', detail: '${h.subject}: ${h.task}');
+      }
+    } catch (e) {
+      if (mounted) _demo(context, e is StateError ? e.message : AuthService.friendly(e));
+    }
+  }
+
+  Future<void> _removeFile(Homework h, StoredFile f) async {
+    try {
+      await FileService.remove(_schoolId, 'homework', h.id, 'attachments', f);
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
   Future<void> _delete(Homework h) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -770,6 +790,7 @@ class _HomeworkPageState extends State<_HomeworkPage> {
     if (ok != true) return;
     try {
       await HomeworkService.delete(_schoolId, h.id);
+      await FileService.removeAll(h.attachments);
       ActivityLog.log('Removed homework', detail: '${h.subject}: ${h.task}');
     } catch (e) {
       if (mounted) _demo(context, AuthService.friendly(e));
@@ -823,6 +844,14 @@ class _HomeworkPageState extends State<_HomeworkPage> {
                                     style: const TextStyle(color: Color(0xFFF97316), fontWeight: FontWeight.w700, fontSize: 13)),
                                 Text(list[i].task, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
                                 Text('Due: ${list[i].due}', style: const TextStyle(color: AppColors.muted)),
+                                FileChips(files: list[i].attachments, onRemove: (f) => _removeFile(list[i], f)),
+                                if (FileService.enabled && list[i].attachments.length < FileService.maxFilesPerItem)
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                                    onPressed: () => _attach(list[i]),
+                                    icon: const Icon(Icons.attach_file_rounded, size: 18),
+                                    label: const Text('Attach file'),
+                                  ),
                                 FutureBuilder<({int done, int total})>(
                                   future: HomeworkService.progress(_schoolId, list[i].id, list[i].classId),
                                   builder: (context, p) => Text(

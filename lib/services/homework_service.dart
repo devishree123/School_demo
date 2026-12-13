@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'file_service.dart';
 import 'notification_service.dart';
 
 /// One piece of homework for one class.
@@ -15,6 +16,7 @@ class Homework {
     required this.teacherUid,
     required this.teacherName,
     required this.createdAt,
+    this.attachments = const [],
   });
 
   factory Homework.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
@@ -29,6 +31,7 @@ class Homework {
       teacherUid: '${m['teacherUid'] ?? ''}',
       teacherName: '${m['teacherName'] ?? ''}',
       createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
+      attachments: StoredFile.listFrom(m['attachments']),
     );
   }
 
@@ -45,6 +48,9 @@ class Homework {
   final String teacherUid;
   final String teacherName;
   final DateTime? createdAt;
+
+  /// Files the teacher attached (Firebase Storage).
+  final List<StoredFile> attachments;
 
   /// What to show as the due date.
   String get due => dueDate.isNotEmpty ? dueDate : (dueText.isNotEmpty ? dueText : 'Not set');

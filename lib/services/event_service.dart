@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'file_service.dart';
 import 'notification_service.dart';
 
 /// A school event or an exam.
@@ -18,6 +19,7 @@ class SchoolEvent {
     required this.audience,
     required this.createdBy,
     required this.createdByName,
+    this.photos = const [],
   });
 
   factory SchoolEvent.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
@@ -33,6 +35,7 @@ class SchoolEvent {
       audience: '${m['audience'] ?? EventService.wholeSchool}',
       createdBy: '${m['createdBy'] ?? ''}',
       createdByName: '${m['createdByName'] ?? ''}',
+      photos: StoredFile.listFrom(m['photos']),
     );
   }
 
@@ -52,6 +55,9 @@ class SchoolEvent {
   final String audience;
   final String createdBy;
   final String createdByName;
+
+  /// Photos added to the event (Firebase Storage).
+  final List<StoredFile> photos;
 
   bool get isExam => kind == EventService.exam;
   String get when => time.isEmpty ? date : '$date · $time';

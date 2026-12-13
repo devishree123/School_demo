@@ -25,6 +25,7 @@ import '../theme.dart';
 import '../widgets/bus_map.dart';
 import '../widgets/chat_view.dart';
 import '../widgets/events_view.dart';
+import '../widgets/file_chips.dart';
 import '../widgets/notifications_view.dart';
 import '../widgets/motion.dart';
 
@@ -917,6 +918,7 @@ class _HomeworkPageState extends State<_HomeworkPage> {
                                       ),
                                     ),
                                     Text('Due: ${list[i].due}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                                    FileChips(files: list[i].attachments),
                                   ],
                                 ),
                               ),
