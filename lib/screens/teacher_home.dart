@@ -14,6 +14,7 @@ import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
 import '../services/meeting_service.dart';
+import '../services/quiz_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -51,6 +52,7 @@ const _sections = <_Section>[
   _Section('Events & exams', Icons.event_note_rounded),
   _Section('My classes', Icons.groups_rounded),
   _Section('Bus trip', Icons.directions_bus_rounded),
+  _Section('Online tests', Icons.quiz_outlined),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -142,6 +144,8 @@ class _TeacherHomeState extends State<TeacherHome> {
         return const _ClassListPage();
       case 12:
         return const _BusTripPage();
+      case 13:
+        return const _QuizzesPage();
       default:
         return const _MessageParentsPage();
     }
@@ -2904,5 +2908,376 @@ class _BusTripPageState extends State<_BusTripPage> {
               ),
           ],
         ),
+      );
+}
+
+// ------------------------------------------------------------ ONLINE TESTS
+
+/// Multiple-choice tests for a class. Students answer once; scores are worked out from the answer key.
+class _QuizzesPage extends StatefulWidget {
+  const _QuizzesPage();
+
+  @override
+  State<_QuizzesPage> createState() => _QuizzesPageState();
+}
+
+class _QuizzesPageState extends State<_QuizzesPage> {
+  final _schoolId = AuthService.profile?.schoolId;
+  final _info = TimetableService.teacherInfo();
+  late final _stream = _schoolId == null ? null : QuizService.watchMine(_schoolId!);
+
+  Future<void> _new() async {
+    final info = await _info;
+    if (!mounted || _schoolId == null) return;
+    if (info.classes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You have no class yet. Ask the school office to add you to one.')));
+      return;
+    }
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _NewQuizDialog(schoolId: _schoolId!, classes: info.classes, subject: info.subject),
+    );
+    if (saved == true && mounted) {
+      ActivityLog.log('Created an online test');
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Test posted to the class')));
+    }
+  }
+
+  Future<void> _delete(Quiz q) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete this test?'),
+        content: Text('"${q.title}" and all the answers sent for it will be removed.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true || _schoolId == null) return;
+    try {
+      await QuizService.delete(_schoolId!, q);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          const _Title('Online tests', sub: 'Multiple-choice tests for your class. Marked automatically when students submit.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded), label: const Text('New test')),
+          ),
+          const SizedBox(height: 12),
+          if (_stream == null)
+            const Text('Your school is not set.', style: TextStyle(color: AppColors.muted))
+          else
+            StreamBuilder<List<Quiz>>(
+              stream: _stream,
+              builder: (context, snap) {
+                if (snap.hasError) return Text('Could not load: ${snap.error}', style: const TextStyle(color: Colors.red));
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                if (snap.data!.isEmpty) return const Text('No tests yet. Create one for your class.', style: TextStyle(color: AppColors.muted));
+                return Column(children: [for (final q in snap.data!) _QuizCard(schoolId: _schoolId!, quiz: q, onDelete: () => _delete(q))]);
+              },
+            ),
+        ],
+      );
+}
+
+class _QuizCard extends StatefulWidget {
+  const _QuizCard({required this.schoolId, required this.quiz, required this.onDelete});
+  final String schoolId;
+  final Quiz quiz;
+  final VoidCallback onDelete;
+
+  @override
+  State<_QuizCard> createState() => _QuizCardState();
+}
+
+class _QuizCardState extends State<_QuizCard> {
+  late final _subs = QuizService.watchSubmissions(widget.schoolId, widget.quiz);
+  late final _key = QuizService.key(widget.schoolId, widget.quiz.id);
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.quiz;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: _Card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.quiz_outlined, color: Color(0xFF7C3AED)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(q.title, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                      Text('${TimetableService.labelFor(q.classId)} · ${q.subject} · ${q.questions.length} questions',
+                          style: const TextStyle(color: AppColors.muted)),
+                    ],
+                  ),
+                ),
+                IconButton(tooltip: 'Delete', onPressed: widget.onDelete, icon: const Icon(Icons.delete_outline)),
+              ],
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Students see their score and the right answers after submitting'),
+              value: q.resultsOpen,
+              onChanged: (v) => QuizService.setResultsOpen(widget.schoolId, q.id, v),
+            ),
+            StreamBuilder<List<QuizSubmission>>(
+              stream: _subs,
+              builder: (context, snap) {
+                if (snap.hasError) return Text('Could not load answers: ${snap.error}', style: const TextStyle(color: Colors.red));
+                final subs = snap.data ?? const <QuizSubmission>[];
+                return FutureBuilder<List<int>?>(
+                  future: _key,
+                  builder: (context, k) {
+                    final key = k.data;
+                    final scores = key == null ? const <int>[] : [for (final s in subs) QuizService.score(s.answers, key)];
+                    final avg = scores.isEmpty ? null : scores.reduce((a, b) => a + b) / scores.length;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        InkWell(
+                          onTap: () => setState(() => _open = !_open),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${subs.length} submitted${avg == null ? '' : ' · average ${avg.toStringAsFixed(1)} / ${q.questions.length}'}',
+                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                                Text(_open ? 'Hide scores' : 'See scores', style: const TextStyle(color: Color(0xFF4F46E5))),
+                                Icon(_open ? Icons.expand_less : Icons.expand_more, color: const Color(0xFF4F46E5)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (_open && subs.isEmpty) const Text('No one has submitted yet.', style: TextStyle(color: AppColors.muted)),
+                        if (_open)
+                          for (var i = 0; i < subs.length; i++)
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: CircleAvatar(
+                                backgroundColor: Colors.white,
+                                child: Text(subs[i].studentName.isEmpty ? '?' : subs[i].studentName[0].toUpperCase()),
+                              ),
+                              title: Text(subs[i].studentName),
+                              trailing: Text(key == null ? '-' : '${scores[i]} / ${q.questions.length}',
+                                  style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                            ),
+                      ],
+                    );
+                  },
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuestionDraft {
+  final text = TextEditingController();
+  final options = [TextEditingController(), TextEditingController()];
+  int right = 0;
+
+  void dispose() {
+    text.dispose();
+    for (final o in options) {
+      o.dispose();
+    }
+  }
+}
+
+class _NewQuizDialog extends StatefulWidget {
+  const _NewQuizDialog({required this.schoolId, required this.classes, required this.subject});
+  final String schoolId;
+  final List<String> classes;
+  final String subject;
+
+  @override
+  State<_NewQuizDialog> createState() => _NewQuizDialogState();
+}
+
+class _NewQuizDialogState extends State<_NewQuizDialog> {
+  late String _class = widget.classes.first;
+  late final _subject = TextEditingController(text: widget.subject);
+  final _title = TextEditingController();
+  final _questions = [_QuestionDraft()];
+  bool _resultsOpen = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _subject.dispose();
+    _title.dispose();
+    for (final q in _questions) {
+      q.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final title = _title.text.trim();
+    if (title.isEmpty) return setState(() => _error = 'Give the test a title.');
+    final questions = <QuizQuestion>[];
+    final answers = <int>[];
+    for (var i = 0; i < _questions.length; i++) {
+      final d = _questions[i];
+      final opts = [for (final o in d.options) o.text.trim()];
+      if (d.text.text.trim().isEmpty || opts.any((o) => o.isEmpty)) {
+        return setState(() => _error = 'Question ${i + 1}: fill in the question and every option.');
+      }
+      questions.add(QuizQuestion(d.text.text.trim(), opts));
+      answers.add(d.right);
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await QuizService.create(widget.schoolId,
+          classId: _class,
+          subject: _subject.text.trim(),
+          title: title,
+          questions: questions,
+          answers: answers,
+          resultsOpen: _resultsOpen);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      setState(() {
+        _saving = false;
+        _error = 'Could not save: $e';
+      });
+    }
+  }
+
+  Widget _questionEditor(int i) {
+    final d = _questions[i];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(border: Border.all(color: _pinkEdge), borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('Question ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w800)),
+              const Spacer(),
+              if (_questions.length > 1)
+                IconButton(
+                  tooltip: 'Remove question',
+                  onPressed: () => setState(() => _questions.removeAt(i).dispose()),
+                  icon: const Icon(Icons.close),
+                ),
+            ],
+          ),
+          TextField(controller: d.text, maxLength: 300, decoration: const InputDecoration(labelText: 'Question')),
+          const Text('Tick the right answer', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+          RadioGroup<int>(
+            groupValue: d.right,
+            onChanged: (v) => setState(() => d.right = v ?? 0),
+            child: Column(
+              children: [
+                for (var o = 0; o < d.options.length; o++)
+                  Row(
+                    children: [
+                      Radio<int>(value: o),
+                      Expanded(
+                        child: TextField(
+                          controller: d.options[o],
+                          maxLength: 150,
+                          decoration: InputDecoration(labelText: 'Option ${String.fromCharCode(65 + o)}', counterText: ''),
+                        ),
+                      ),
+                      if (d.options.length > 2)
+                        IconButton(
+                          tooltip: 'Remove option',
+                          onPressed: () => setState(() {
+                            d.options.removeAt(o).dispose();
+                            if (d.right >= d.options.length) d.right = 0;
+                          }),
+                          icon: const Icon(Icons.remove_circle_outline, size: 20),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          if (d.options.length < 4)
+            TextButton.icon(
+              onPressed: () => setState(() => d.options.add(TextEditingController())),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add option'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('New online test'),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: _class,
+                  decoration: const InputDecoration(labelText: 'Class'),
+                  items: [for (final c in widget.classes) DropdownMenuItem(value: c, child: Text(TimetableService.labelFor(c)))],
+                  onChanged: (v) => setState(() => _class = v ?? _class),
+                ),
+                TextField(controller: _subject, maxLength: 100, decoration: const InputDecoration(labelText: 'Subject')),
+                TextField(controller: _title, maxLength: 120, decoration: const InputDecoration(labelText: 'Title, e.g. Fractions quiz')),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Show students their score right after they submit'),
+                  subtitle: const Text('Turn off to show results later'),
+                  value: _resultsOpen,
+                  onChanged: (v) => setState(() => _resultsOpen = v),
+                ),
+                const SizedBox(height: 8),
+                for (var i = 0; i < _questions.length; i++) _questionEditor(i),
+                if (_questions.length < QuizService.maxQuestions)
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => _questions.add(_QuestionDraft())),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add question'),
+                  ),
+                if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Posting...' : 'Post test')),
+        ],
       );
 }

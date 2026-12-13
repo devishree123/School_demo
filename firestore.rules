@@ -574,6 +574,77 @@ service cloud.firestore {
           request.resource.data.at == request.time;
       }
 
+      // ---- Online quizzes ----
+      // quizzes/{id}: questions and options only. quizKeys/{id}: the right answers, written in the same batch.
+      // quizSubmissions/{quizId}_{studentUid}: a student's answers, sent once and never changed.
+      // Students read the key only after submitting and only when the teacher has results open.
+
+      function isStudentInClass(classId) {
+        return isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == classId;
+      }
+
+      function quizPath(quizId) {
+        return /databases/$(database)/documents/schools/$(schoolId)/quizzes/$(quizId);
+      }
+
+      function quizOk(d) {
+        return d.keys().hasOnly(['classId', 'subject', 'title', 'questions', 'resultsOpen', 'teacherUid', 'teacherName', 'createdAt']) &&
+          d.classId is string && d.subject is string && d.subject.size() <= 100 &&
+          d.title is string && d.title.size() > 0 && d.title.size() <= 120 &&
+          d.questions is list && d.questions.size() > 0 && d.questions.size() <= 20 &&
+          d.resultsOpen is bool && d.teacherName is string && d.teacherName.size() <= 100;
+      }
+
+      match /quizzes/{quizId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && (resource.data.teacherUid == request.auth.uid || teachesClass(resource.data.classId))) ||
+          isStudentInClass(resource.data.classId);
+        allow create: if quizOk(request.resource.data) &&
+          request.resource.data.teacherUid == request.auth.uid && request.resource.data.createdAt == request.time &&
+          isTeacherIn(schoolId) && teachesClass(request.resource.data.classId) &&
+          existsAfter(/databases/$(database)/documents/schools/$(schoolId)/quizKeys/$(quizId));
+        allow update: if quizOk(request.resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'resultsOpen']) &&
+          isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid;
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
+      }
+
+      match /quizKeys/{quizId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && (resource.data.teacherUid == request.auth.uid || teachesClass(resource.data.classId))) ||
+          (isStudentInClass(resource.data.classId) &&
+           exists(/databases/$(database)/documents/schools/$(schoolId)/quizSubmissions/$(quizId + '_' + request.auth.uid)) &&
+           get(quizPath(quizId)).data.resultsOpen == true);
+        allow create: if request.resource.data.keys().hasOnly(['classId', 'teacherUid', 'answers']) &&
+          request.resource.data.teacherUid == request.auth.uid && isTeacherIn(schoolId) &&
+          request.resource.data.answers is list &&
+          getAfter(quizPath(quizId)).data.teacherUid == request.auth.uid &&
+          getAfter(quizPath(quizId)).data.classId == request.resource.data.classId &&
+          getAfter(quizPath(quizId)).data.questions.size() == request.resource.data.answers.size();
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
+      }
+
+      match /quizSubmissions/{subId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (signedIn() && resource.data.studentUid == request.auth.uid) ||
+          (isTeacherIn(schoolId) && teachesClass(resource.data.classId)) ||
+          (isParentOf(resource.data.studentUid) && myProfile().schoolId == schoolId);
+        allow create: if request.resource.data.keys().hasOnly(['quizId', 'classId', 'studentUid', 'studentName', 'answers', 'submittedAt']) &&
+          request.resource.data.studentUid == request.auth.uid &&
+          subId == request.resource.data.quizId + '_' + request.auth.uid &&
+          request.resource.data.submittedAt == request.time &&
+          request.resource.data.studentName == myProfile().name &&
+          isStudentInClass(request.resource.data.classId) &&
+          request.auth.uid in get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(request.resource.data.classId)).data.get('studentUids', []) &&
+          get(quizPath(request.resource.data.quizId)).data.classId == request.resource.data.classId &&
+          request.resource.data.answers is list &&
+          request.resource.data.answers.size() == get(quizPath(request.resource.data.quizId)).data.questions.size();
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && teachesClass(resource.data.classId));
+      }
+
       // ---- In-app alerts ----
 
       function notificationOk(d) {

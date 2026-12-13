@@ -65,7 +65,7 @@ class _StudentHomeState extends State<StudentHome> {
       const StudentFocusTab(),
       const _AiTab(),
       const _RateTab(),
-      const _TestsTab(),
+      const StudentTestsTab(),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
 
@@ -324,114 +324,6 @@ class _RateTabState extends State<_RateTab> {
             ],
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _TestsTab extends StatefulWidget {
-  const _TestsTab();
-
-  @override
-  State<_TestsTab> createState() => _TestsTabState();
-}
-
-class _TestsTabState extends State<_TestsTab> {
-  String? _test; // 'attitude' or 'logic'
-  int _index = 0;
-  int _score = 0;
-  bool _done = false;
-
-  List<List<String>> get _questions => _test == 'attitude' ? attitudeQuestions : logicQuestions;
-
-  void _start(String t) => setState(() {
-        _test = t;
-        _index = 0;
-        _score = 0;
-        _done = false;
-      });
-
-  void _answer(String choice) {
-    final correct = _questions[_index][4];
-    if (choice == correct) _score++;
-    setState(() {
-      if (_index + 1 < _questions.length) {
-        _index++;
-      } else {
-        _done = true;
-        StudentProgress.add(30);
-        ActivityLog.log('Finished a test', detail: '${_test == 'attitude' ? 'Attitude' : 'Logic'} test · score $_score/${_questions.length}');
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_test == null) {
-      return ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text('Online tests', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 12),
-          TiltCard(
-            onTap: () => _start('attitude'),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.psychology, color: AppColors.teal),
-              title: Text('Attitude test'),
-              subtitle: Text('How you handle challenges, feedback and teamwork'),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TiltCard(
-            onTap: () => _start('logic'),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.extension, color: AppColors.teal),
-              title: Text('Logical reasoning test'),
-              subtitle: Text('Patterns, reasoning and odd-one-out questions'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (_done) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.emoji_events, size: 64, color: AppColors.gold),
-              const SizedBox(height: 12),
-              Text('Score: $_score of ${_questions.length}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: () => setState(() => _test = null), child: const Text('Back to tests')),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final q = _questions[_index];
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(
-          '${_test == 'attitude' ? 'Attitude' : 'Logic'} test · question ${_index + 1} of ${_questions.length}',
-          style: const TextStyle(color: AppColors.muted),
-        ),
-        const SizedBox(height: 12),
-        TiltCard(child: Text(q[0], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-        const SizedBox(height: 12),
-        ...[q[1], q[2], q[3]].map((opt) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: TiltCard(
-                onTap: () => _answer(opt),
-                child: Text(opt, style: const TextStyle(fontSize: 16)),
-              ),
-            )),
       ],
     );
   }

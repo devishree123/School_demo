@@ -56,6 +56,14 @@ const db = {
   [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
   [`schools/${S}/focusSessions/fs1`]: { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW },
   [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
+  [`schools/${S}/quizzes/q1`]: { classId: C8, subject: 'Maths', title: 'Q1', questions: [{ q: '1+1', options: ['1', '2'] }], resultsOpen: true, teacherUid: 't1', teacherName: 'T1' },
+  [`schools/${S}/quizzes/q2`]: { classId: C8, subject: 'Maths', title: 'Q2', questions: [{ q: '2+2', options: ['4', '5'] }], resultsOpen: false, teacherUid: 't1', teacherName: 'T1' },
+  [`schools/${S}/quizzes/q3`]: { classId: C8, subject: 'Maths', title: 'Q3', questions: [{ q: '3+3', options: ['6', '7'] }, { q: '1+0', options: ['1', '0'] }], resultsOpen: true, teacherUid: 't1', teacherName: 'T1' },
+  [`schools/${S}/quizKeys/q1`]: { classId: C8, teacherUid: 't1', answers: [1] },
+  [`schools/${S}/quizKeys/q2`]: { classId: C8, teacherUid: 't1', answers: [0] },
+  [`schools/${S}/quizKeys/q3`]: { classId: C8, teacherUid: 't1', answers: [0, 0] },
+  [`schools/${S}/quizSubmissions/q1_s1`]: { quizId: 'q1', classId: C8, studentUid: 's1', studentName: 'Asha', answers: [1] },
+  [`schools/${S}/quizSubmissions/q2_s1`]: { quizId: 'q2', classId: C8, studentUid: 's1', studentName: 'Asha', answers: [0] },
 };
 
 // ---------------------------------------------------------------- helpers
@@ -70,7 +78,9 @@ function mocks(after) {
   }
   for (const [p, data] of Object.entries(all)) {
     m.push({ function: 'getAfter', args: [{ exactValue: full(p) }], result: { value: { data } } });
+    m.push({ function: 'existsAfter', args: [{ exactValue: full(p) }], result: { value: true } });
   }
+  m.push({ function: 'existsAfter', args: [{ anyValue: {} }], result: { value: false } });
   // Anything else does not exist.
   m.push({ function: 'exists', args: [{ anyValue: {} }], result: { value: false } });
   return m;
@@ -78,9 +88,9 @@ function mocks(after) {
 
 const cases = [];
 /** who: uid or null; op: get|create|update|delete; p: path; data: new data (writes); expect: ALLOW|DENY */
-function t(name, who, op, p, expect, data) {
+function t(name, who, op, p, expect, data, alsoWritten) {
   const existing = db[p];
-  const after = data ? { [p]: data } : undefined;
+  const after = data ? { [p]: data, ...(alsoWritten || {}) } : undefined;
   const request = {
     auth: who ? { uid: who } : null,
     path: full(p),
@@ -233,6 +243,42 @@ t('teacher cannot save focus session', 't1', 'create', `schools/${S}/focusSessio
 t('focus session cannot be edited', 's1', 'update', `schools/${S}/focusSessions/fs1`, 'DENY', { ...focus, minutes: 45 });
 t('parent reads child focus', 'p1', 'get', `schools/${S}/focusSessions/fs1`, 'ALLOW');
 t('other parent cannot read focus', 'p2', 'get', `schools/${S}/focusSessions/fs1`, 'DENY');
+
+// Online quizzes
+const Q = (id) => `schools/${S}/quizzes/${id}`;
+const K = (id) => `schools/${S}/quizKeys/${id}`;
+const SUB = (id) => `schools/${S}/quizSubmissions/${id}`;
+const quiz = { classId: C8, subject: 'Maths', title: 'New', questions: [{ q: 'a', options: ['x', 'y'] }], resultsOpen: true, teacherUid: 't1', teacherName: 'T1', createdAt: NOW };
+const qkey = { classId: C8, teacherUid: 't1', answers: [0] };
+t('teacher creates quiz with its key', 't1', 'create', Q('q9'), 'ALLOW', quiz, { [K('q9')]: qkey });
+t('quiz without a key refused', 't1', 'create', Q('q9'), 'DENY', quiz);
+t('teacher cannot create quiz for other class', 't2', 'create', Q('q9'), 'DENY', { ...quiz, teacherUid: 't2' }, { [K('q9')]: { ...qkey, teacherUid: 't2' } });
+t('student cannot create quiz', 's1', 'create', Q('q9'), 'DENY', { ...quiz, teacherUid: 's1' }, { [K('q9')]: { ...qkey, teacherUid: 's1' } });
+t('teacher writes key matching quiz', 't1', 'create', K('q9'), 'ALLOW', qkey, { [Q('q9')]: quiz });
+t('key with wrong answer count refused', 't1', 'create', K('q9'), 'DENY', { ...qkey, answers: [0, 1] }, { [Q('q9')]: quiz });
+t('student reads quiz of own class', 's1', 'get', Q('q1'), 'ALLOW');
+t('student of other class cannot read quiz', 's2', 'get', Q('q1'), 'DENY');
+t('teacher opens results', 't1', 'update', Q('q2'), 'ALLOW', merged(Q('q2'), { resultsOpen: true }));
+t('teacher cannot change questions after posting', 't1', 'update', Q('q2'), 'DENY', merged(Q('q2'), { questions: [{ q: 'b', options: ['1', '2'] }] }));
+t('other teacher cannot change quiz', 't2', 'update', Q('q2'), 'DENY', merged(Q('q2'), { resultsOpen: true }));
+t('student reads key after submitting (results open)', 's1', 'get', K('q1'), 'ALLOW');
+t('student cannot read key when results closed', 's1', 'get', K('q2'), 'DENY');
+t('student cannot read key before submitting', 's1', 'get', K('q3'), 'DENY');
+t('teacher reads key', 't1', 'get', K('q3'), 'ALLOW');
+t('parent cannot read key', 'p1', 'get', K('q1'), 'DENY');
+const sub = { quizId: 'q3', classId: C8, studentUid: 's1', studentName: 'Asha', answers: [0, 1], submittedAt: NOW };
+t('student submits answers', 's1', 'create', SUB('q3_s1'), 'ALLOW', sub);
+t('submission with wrong answer count refused', 's1', 'create', SUB('q3_s1'), 'DENY', { ...sub, answers: [0] });
+t('submission with a score field refused', 's1', 'create', SUB('q3_s1'), 'DENY', { ...sub, score: 2 });
+t('student cannot submit for another', 's2', 'create', SUB('q3_s1'), 'DENY', sub);
+t('student of other class cannot submit', 's2', 'create', SUB('q3_s2'), 'DENY', { ...sub, studentUid: 's2', studentName: 'Ravi' });
+t('submission under wrong name refused', 's1', 'create', SUB('q3_s1'), 'DENY', { ...sub, studentName: 'Topper' });
+t('submission cannot be changed', 's1', 'update', SUB('q1_s1'), 'DENY', merged(SUB('q1_s1'), { answers: [0] }));
+t('student cannot delete submission', 's1', 'delete', SUB('q1_s1'), 'DENY');
+t('teacher reads class submission', 't1', 'get', SUB('q1_s1'), 'ALLOW');
+t('teacher of other class cannot read submission', 't2', 'get', SUB('q1_s1'), 'DENY');
+t('parent reads child submission', 'p1', 'get', SUB('q1_s1'), 'ALLOW');
+t('teacher deletes own quiz key', 't1', 'delete', K('q1'), 'ALLOW');
 t('student cannot read the conversation', 's1', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
 
 // ---------------------------------------------------------------- run

@@ -10,6 +10,7 @@ import '../services/focus_service.dart';
 import '../services/homework_service.dart';
 import '../services/marks_service.dart';
 import '../services/progress_service.dart';
+import '../services/quiz_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/events_view.dart';
@@ -17,18 +18,6 @@ import '../widgets/file_chips.dart';
 import '../widgets/tilt_card.dart';
 
 const _pad = EdgeInsets.all(16);
-
-/// XP, level and streak for the student (kept while the app is open; sample values to start).
-class StudentProgress {
-  static int xp = 120;
-  static int streak = 3;
-  static final Set<String> doneHomework = {'Science: Draw and label a plant cell'};
-
-  static int get level => xp ~/ 100 + 1;
-  static double get levelProgress => (xp % 100) / 100;
-
-  static void add(int points) => xp += points;
-}
 
 Widget _title(String text, [String? sub]) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -1378,4 +1367,282 @@ class _StudentEventsTabState extends State<StudentEventsTab> {
           ),
         ],
       );
+}
+
+// ------------------------------------------------------------ ONLINE TESTS
+
+/// Tests the teachers posted for the student's class. Each can be sent once; the score
+/// is worked out from the teacher's answer key, which opens after submitting if the teacher allows.
+class StudentTestsTab extends StatefulWidget {
+  const StudentTestsTab({super.key});
+
+  @override
+  State<StudentTestsTab> createState() => _StudentTestsTabState();
+}
+
+class _StudentTestsTabState extends State<StudentTestsTab> {
+  final _schoolId = AuthService.profile?.schoolId;
+  final _classId = _myClassId();
+  late final _quizzes = _classId == null ? null : QuizService.watchClass(_schoolId!, _classId);
+  late final _mine = _schoolId == null ? null : QuizService.watchMySubmissions(_schoolId);
+  Quiz? _taking;
+  Quiz? _reviewing;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_taking != null) {
+      return _TakeQuiz(
+        schoolId: _schoolId!,
+        quiz: _taking!,
+        onDone: (sent) => setState(() {
+          if (sent) _reviewing = _taking;
+          _taking = null;
+        }),
+      );
+    }
+    return StreamBuilder<Map<String, QuizSubmission>>(
+      stream: _mine,
+      builder: (context, mineSnap) {
+        final mine = mineSnap.data ?? const <String, QuizSubmission>{};
+        if (_reviewing != null) {
+          final sub = mine[_reviewing!.id];
+          return _QuizResult(
+            schoolId: _schoolId!,
+            quiz: _reviewing!,
+            submission: sub,
+            onBack: () => setState(() => _reviewing = null),
+          );
+        }
+        return ListView(
+          padding: _pad,
+          children: [
+            _title('Online tests', 'Posted by your teachers. You can send each test once.'),
+            if (_quizzes == null)
+              const Text('Your class is not set yet. Please ask the school office.', style: TextStyle(color: AppColors.muted))
+            else
+              StreamBuilder<List<Quiz>>(
+                stream: _quizzes,
+                builder: (context, snap) {
+                  if (snap.hasError) return Text('Could not load: ${snap.error}', style: const TextStyle(color: Colors.red));
+                  if (!snap.hasData || !mineSnap.hasData && !mineSnap.hasError) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final list = snap.data!;
+                  if (list.isEmpty) return const Text('No tests yet. Your teachers will post them here.', style: TextStyle(color: AppColors.muted));
+                  final todo = [for (final q in list) if (!mine.containsKey(q.id)) q];
+                  final done = [for (final q in list) if (mine.containsKey(q.id)) q];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('To do (${todo.length})', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                      const SizedBox(height: 8),
+                      if (todo.isEmpty) const Text('All done!', style: TextStyle(color: AppColors.muted)),
+                      for (final q in todo) _quizTile(q, 'Start', () => setState(() => _taking = q)),
+                      const SizedBox(height: 16),
+                      Text('Sent (${done.length})', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                      const SizedBox(height: 8),
+                      for (final q in done) _quizTile(q, q.resultsOpen ? 'See score' : 'Waiting for results', () => setState(() => _reviewing = q)),
+                    ],
+                  );
+                },
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _quizTile(Quiz q, String action, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TiltCard(
+          onTap: onTap,
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.quiz_outlined, color: AppColors.teal),
+            title: Text(q.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text('${q.subject} · ${q.questions.length} questions · ${q.teacherName}'),
+            trailing: Text(action, style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700)),
+          ),
+        ),
+      );
+}
+
+class _TakeQuiz extends StatefulWidget {
+  const _TakeQuiz({required this.schoolId, required this.quiz, required this.onDone});
+  final String schoolId;
+  final Quiz quiz;
+  final void Function(bool sent) onDone;
+
+  @override
+  State<_TakeQuiz> createState() => _TakeQuizState();
+}
+
+class _TakeQuizState extends State<_TakeQuiz> {
+  late final List<int?> _answers = List.filled(widget.quiz.questions.length, null);
+  bool _sending = false;
+
+  Future<void> _send() async {
+    final missing = _answers.where((a) => a == null).length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Send your answers?'),
+        content: Text(missing == 0
+            ? 'You can send this test only once.'
+            : '$missing question${missing == 1 ? ' is' : 's are'} not answered and will count as wrong. You can send only once.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Go back')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Send')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _sending = true);
+    try {
+      await QuizService.submit(widget.schoolId, widget.quiz, [for (final a in _answers) a ?? -1]);
+      ActivityLog.log('Finished a test', detail: widget.quiz.title);
+      widget.onDone(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.quiz;
+    return ListView(
+      padding: _pad,
+      children: [
+        Row(
+          children: [
+            IconButton(onPressed: _sending ? null : () => widget.onDone(false), icon: const Icon(Icons.arrow_back)),
+            Expanded(child: _title(q.title, '${q.subject} · ${q.questions.length} questions')),
+          ],
+        ),
+        for (var i = 0; i < q.questions.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TiltCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${i + 1}. ${q.questions[i].text}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  RadioGroup<int>(
+                    groupValue: _answers[i],
+                    onChanged: (v) => setState(() => _answers[i] = v),
+                    child: Column(
+                      children: [
+                        for (var o = 0; o < q.questions[i].options.length; o++)
+                          RadioListTile<int>(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            value: o,
+                            title: Text(q.questions[i].options[o]),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        FilledButton(onPressed: _sending ? null : _send, child: Text(_sending ? 'Sending...' : 'Send answers')),
+      ],
+    );
+  }
+}
+
+class _QuizResult extends StatefulWidget {
+  const _QuizResult({required this.schoolId, required this.quiz, required this.submission, required this.onBack});
+  final String schoolId;
+  final Quiz quiz;
+  final QuizSubmission? submission;
+  final VoidCallback onBack;
+
+  @override
+  State<_QuizResult> createState() => _QuizResultState();
+}
+
+class _QuizResultState extends State<_QuizResult> {
+  Future<List<int>?>? _key;
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.quiz;
+    final sub = widget.submission;
+    // Read the key only once our submission is saved on the server (the rules check that it exists);
+    // until then the submitted time is still empty.
+    final saved = sub != null && sub.at != null;
+    if (saved && q.resultsOpen) _key ??= QuizService.key(widget.schoolId, q.id);
+    return ListView(
+      padding: _pad,
+      children: [
+        Row(
+          children: [
+            IconButton(onPressed: widget.onBack, icon: const Icon(Icons.arrow_back)),
+            Expanded(child: _title(q.title, '${q.subject} · ${q.teacherName}')),
+          ],
+        ),
+        if (!saved)
+          const Center(child: CircularProgressIndicator())
+        else if (!q.resultsOpen)
+          const TiltCard(
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.check_circle, color: Colors.green),
+              title: Text('Your answers were sent'),
+              subtitle: Text('Your teacher will share the results soon.'),
+            ),
+          )
+        else
+          FutureBuilder<List<int>?>(
+            future: _key,
+            builder: (context, snap) {
+              if (snap.hasError) return Text('Could not load the result: ${snap.error}', style: const TextStyle(color: Colors.red));
+              if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+              final key = snap.data;
+              if (key == null) return const Text('Results are not open yet.', style: TextStyle(color: AppColors.muted));
+              final score = QuizService.score(sub.answers, key);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TiltCard(
+                    child: Column(
+                      children: [
+                        const Icon(Icons.emoji_events, size: 56, color: AppColors.gold),
+                        Text('Score: $score of ${key.length}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                        Text('${(score * 100 / (key.isEmpty ? 1 : key.length)).round()}%', style: const TextStyle(color: AppColors.muted)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < q.questions.length && i < key.length; i++) _answerRow(i, sub.answers, key),
+                ],
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _answerRow(int i, List<int> answers, List<int> key) {
+    final question = widget.quiz.questions[i];
+    final mine = i < answers.length ? answers[i] : -1;
+    final right = mine == key[i];
+    String opt(int o) => o >= 0 && o < question.options.length ? question.options[o] : 'Not answered';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TiltCard(
+        child: ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(right ? Icons.check_circle : Icons.cancel, color: right ? Colors.green : Colors.red),
+          title: Text('${i + 1}. ${question.text}'),
+          subtitle: Text(right ? 'Your answer: ${opt(mine)}' : 'Your answer: ${opt(mine)}\nRight answer: ${opt(key[i])}'),
+        ),
+      ),
+    );
+  }
 }
