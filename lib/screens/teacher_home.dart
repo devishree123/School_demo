@@ -6,6 +6,7 @@ import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/homework_service.dart';
+import '../services/marks_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/chat_view.dart';
@@ -36,7 +37,6 @@ const _sections = <_Section>[
 
 // ----- Sample class data (replace with the real backend) -----
 
-const _students = ['Sample Student', 'Student 2', 'Student 3', 'Student 4', 'Student 5', 'Student 6'];
 
 
 final Map<String, int> _marks = {
@@ -329,7 +329,7 @@ class _TeacherDashboard extends StatelessWidget {
             _stat(Icons.menu_book_rounded, const Color(0xFFF97316),
                 const _HomeworkCount(style: _statStyle), 'Homework posted', 80),
             _stat(Icons.edit_note_rounded, const Color(0xFF7C3AED),
-                CountUp(value: _marks.length.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Students with marks', 160),
+                const _TestCount(style: _statStyle), 'Tests created', 160),
             _stat(Icons.schedule_rounded, const Color(0xFF0891B2),
                 const _NextClass(style: _statStyle), 'Next class today', 240),
           ],
@@ -816,51 +816,355 @@ class _MarksPage extends StatefulWidget {
 }
 
 class _MarksPageState extends State<_MarksPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final Stream<List<Assessment>> _tests = MarksService.watchMine(_schoolId);
+  String? _openId; // the test whose marks are being entered
+
+  Future<List<({String classId, String subject})>> _teaching() async {
+    final d = (await AuthService.db.collection('users').doc(AuthService.profile!.uid).get()).data() ?? {};
+    return [
+      for (final t in (d['teaching'] as List<dynamic>? ?? const []))
+        if (t is Map) (classId: '${t['classId'] ?? ''}', subject: '${t['subject'] ?? ''}'),
+    ]..sort((a, b) => '${a.classId}${a.subject}'.compareTo('${b.classId}${b.subject}'));
+  }
+
+  Future<void> _newTest() async {
+    final teaching = await _teaching();
+    if (!mounted) return;
+    if (teaching.isEmpty) {
+      _demo(context, 'No class is assigned to you yet. Please ask the school admin.');
+      return;
+    }
+    final name = TextEditingController(text: 'Unit Test 1');
+    final max = TextEditingController(text: '100');
+    var target = teaching.first;
+    var term = MarksService.terms.first;
+    String? error;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('New test'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<({String classId, String subject})>(
+                  initialValue: target,
+                  decoration: const InputDecoration(labelText: 'Class and subject'),
+                  items: [
+                    for (final t in teaching)
+                      DropdownMenuItem(value: t, child: Text('${t.subject} · ${TimetableService.labelFor(t.classId)}')),
+                  ],
+                  onChanged: (v) => setD(() => target = v ?? target),
+                ),
+                TextField(controller: name, decoration: const InputDecoration(labelText: 'Test name')),
+                DropdownButtonFormField<String>(
+                  initialValue: term,
+                  decoration: const InputDecoration(labelText: 'Term'),
+                  items: [for (final t in MarksService.terms) DropdownMenuItem(value: t, child: Text(t))],
+                  onChanged: (v) => setD(() => term = v ?? term),
+                ),
+                TextField(
+                  controller: max,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Out of (maximum marks)'),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: const TextStyle(color: AppColors.danger)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final m = num.tryParse(max.text.trim());
+                if (name.text.trim().isEmpty || m == null || m <= 0 || m > 1000) {
+                  setD(() => error = 'Give the test a name and maximum marks between 1 and 1000.');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final id = await MarksService.createAssessment(
+        schoolId: _schoolId,
+        classId: target.classId,
+        subject: target.subject,
+        name: name.text.trim(),
+        term: term,
+        maxMarks: num.parse(max.text.trim()),
+        date: DateTime.now(),
+      );
+      ActivityLog.log('Created a test', detail: '${name.text.trim()} · ${target.subject} · ${TimetableService.labelFor(target.classId)}');
+      if (mounted) setState(() => _openId = id);
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
       padding: _pad,
       children: [
-        const _Title('Marks', sub: 'Maths test 1 (out of 100)'),
-        ...List.generate(_students.length, (i) {
-          final name = _students[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 60,
+        const _Title('Marks', sub: 'Create a test, enter marks, then publish them to parents'),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(onPressed: _newTest, icon: const Icon(Icons.add, size: 18), label: const Text('New test')),
+        ),
+        const SizedBox(height: 12),
+        StreamBuilder<List<Assessment>>(
+          stream: _tests,
+          builder: (context, snap) {
+            if (snap.hasError) return _Card(child: Text('Could not load your tests: ${AuthService.friendly(snap.error!)}'));
+            if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+            final tests = snap.data!;
+            if (tests.isEmpty) return const _Card(child: Text('No tests yet. Tap "New test" to start.'));
+            final open = tests.where((t) => t.id == _openId).firstOrNull;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final t in tests)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _Card(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        selected: t.id == _openId,
+                        title: Text('${t.name} · ${t.subject}',
+                            style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                        subtitle: Text('${TimetableService.labelFor(t.classId)} · ${t.term} · out of ${t.maxMarks}'),
+                        trailing: Chip(
+                          label: Text(t.published ? 'Published' : 'Draft'),
+                          backgroundColor: t.published ? AppColors.teal.withValues(alpha: 0.15) : null,
+                        ),
+                        onTap: () => setState(() => _openId = t.id == _openId ? null : t.id),
+                      ),
+                    ),
+                  ),
+                if (open != null) ...[
+                  const SizedBox(height: 8),
+                  _MarksEntry(key: ValueKey(open.id), schoolId: _schoolId, test: open, onDeleted: () => setState(() => _openId = null)),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Entering the marks of one test.
+class _MarksEntry extends StatefulWidget {
+  const _MarksEntry({super.key, required this.schoolId, required this.test, required this.onDeleted});
+  final String schoolId;
+  final Assessment test;
+  final VoidCallback onDeleted;
+
+  @override
+  State<_MarksEntry> createState() => _MarksEntryState();
+}
+
+class _MarksEntryState extends State<_MarksEntry> {
+  List<ClassStudent> _students = const [];
+  final _fields = <String, TextEditingController>{};
+  final _absent = <String>{};
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  Assessment get _t => widget.test;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _fields.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final students = await AttendanceService.students(widget.schoolId, _t.classId);
+      final saved = await MarksService.marksFor(widget.schoolId, _t);
+      for (final s in students) {
+        final m = saved[s.uid];
+        _fields[s.uid] = TextEditingController(text: m?.marks == null ? '' : _fmt(m!.marks!));
+        if (m?.absent == true) _absent.add(s.uid);
+      }
+      if (mounted) setState(() => _students = students);
+    } catch (e) {
+      if (mounted) setState(() => _error = AuthService.friendly(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  static String _fmt(num n) => n == n.roundToDouble() ? '${n.round()}' : '$n';
+
+  /// Checks and saves the marks. Returns false (and says why) if any mark is not valid.
+  Future<bool> _save() async {
+    final marks = <String, num?>{};
+    for (final s in _students) {
+      if (_absent.contains(s.uid)) continue;
+      final text = _fields[s.uid]!.text.trim();
+      if (text.isEmpty) continue;
+      final n = num.tryParse(text);
+      if (n == null || n < 0 || n > _t.maxMarks) {
+        _demo(context, '${s.name}: marks must be a number from 0 to ${_fmt(_t.maxMarks)}.');
+        return false;
+      }
+      marks[s.uid] = n;
+    }
+    setState(() => _busy = true);
+    try {
+      await MarksService.saveMarks(widget.schoolId, _t, marks, absent: _absent);
+      ActivityLog.log('Saved marks', detail: '${_t.name} · ${_t.subject} · ${TimetableService.labelFor(_t.classId)}');
+      if (mounted) _demo(context, 'Marks saved for ${_t.name}');
+      return true;
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _publish(bool publish) async {
+    if (publish && !await _save()) return; // publish what is on screen
+    setState(() => _busy = true);
+    try {
+      await MarksService.setPublished(widget.schoolId, _t, publish);
+      ActivityLog.log(publish ? 'Published marks' : 'Hid marks', detail: '${_t.name} · ${_t.subject}');
+      if (mounted) _demo(context, publish ? 'Parents can now see ${_t.name}' : '${_t.name} is hidden from parents');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this test?'),
+        content: Text('${_t.name} and all its marks will be removed.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await MarksService.deleteAssessment(widget.schoolId, _t);
+      ActivityLog.log('Deleted a test', detail: '${_t.name} · ${_t.subject}');
+      widget.onDeleted();
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('${_t.name} · ${_t.subject} · ${TimetableService.labelFor(_t.classId)}',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy)),
+          Text('${_t.term} · out of ${_fmt(_t.maxMarks)} · ${_t.published ? 'parents can see these marks' : 'draft: parents cannot see these marks yet'}',
+              style: const TextStyle(color: AppColors.muted)),
+          const SizedBox(height: 12),
+          if (_loading) const LinearProgressIndicator(minHeight: 2),
+          if (_error != null) Text('Could not load the class: $_error'),
+          if (!_loading && _error == null && _students.isEmpty) const Text('This class has no students yet.'),
+          for (final s in _students)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
               child: Row(
                 children: [
-                  Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
+                  SizedBox(width: 44, child: Text(s.rollNo, style: const TextStyle(color: AppColors.muted))),
+                  Expanded(child: Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
                   SizedBox(
                     width: 90,
-                    child: TextFormField(
-                      initialValue: '${_marks[name] ?? ''}',
-                      keyboardType: TextInputType.number,
+                    child: TextField(
+                      controller: _fields[s.uid],
+                      enabled: !_absent.contains(s.uid),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       textAlign: TextAlign.center,
-                      decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), hintText: '0-100'),
-                      onChanged: (v) {
-                        final n = int.tryParse(v);
-                        if (n != null && n >= 0 && n <= 100) _marks[name] = n;
-                      },
+                      decoration: InputDecoration(isDense: true, border: const OutlineInputBorder(), hintText: '0-${_fmt(_t.maxMarks)}'),
                     ),
+                  ),
+                  const SizedBox(width: 6),
+                  FilterChip(
+                    label: const Text('Absent'),
+                    selected: _absent.contains(s.uid),
+                    onSelected: (v) => setState(() => v ? _absent.add(s.uid) : _absent.remove(s.uid)),
                   ),
                 ],
               ),
             ),
-          );
-        }),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton(
-            onPressed: () {
-              ActivityLog.log('Saved marks', detail: _marks.entries.map((e) => '${e.key} ${e.value}').join(', '));
-              _demo(context, 'Marks saved (demo)');
-            },
-            child: const Text('Save marks'),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              TextButton.icon(
+                onPressed: _busy ? null : _delete,
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Delete test'),
+              ),
+              OutlinedButton(onPressed: _busy || _students.isEmpty ? null : _save, child: const Text('Save marks')),
+              FilledButton(
+                onPressed: _busy || _students.isEmpty ? null : () => _publish(!_t.published),
+                child: Text(_t.published ? 'Hide from parents' : 'Save and publish'),
+              ),
+            ],
           ),
-        ),
-      ],
+        ],
+      ),
+    );
+  }
+}
+
+/// How many tests the signed-in teacher has created (for the home page).
+class _TestCount extends StatelessWidget {
+  const _TestCount({required this.style});
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId == null) return Text('0', style: style);
+    return StreamBuilder<List<Assessment>>(
+      stream: MarksService.watchMine(schoolId),
+      builder: (context, snap) => CountUp(value: (snap.data?.length ?? 0).toDouble(), format: (v) => '${v.round()}', style: style),
     );
   }
 }

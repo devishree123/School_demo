@@ -10,6 +10,7 @@ import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/homework_service.dart';
+import '../services/marks_service.dart';
 import '../services/parent_link_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -952,51 +953,139 @@ class _PendingHomeworkState extends State<_PendingHomework> {
 
 // ------------------------------------------------------------ 5. REPORT CARD
 
-class _ReportPage extends StatelessWidget {
+class _ReportPage extends StatefulWidget {
   const _ReportPage();
 
   @override
+  State<_ReportPage> createState() => _ReportPageState();
+}
+
+class _ReportPageState extends State<_ReportPage> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+  Stream<List<Mark>>? _marks;
+  String? _term;
+
+  static String _fmt(num n) => n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(1);
+
+  @override
   Widget build(BuildContext context) {
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        if (child != null) _marks ??= MarksService.watchStudentMarks(child.schoolId, child.uid);
+        return ListView(
+          padding: _pad,
+          children: [
+            _Title('Report card', sub: child == null ? 'Marks and grades' : '${child.name} · marks and grades'),
+            if (c.hasError) _Card(child: Text('Could not load the report card: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && child == null)
+              const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+            if (child != null)
+              StreamBuilder<List<Mark>>(
+                stream: _marks,
+                builder: (context, snap) {
+                  if (snap.hasError) return _Card(child: Text('Could not load marks: ${AuthService.friendly(snap.error!)}'));
+                  if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+                  final card = MarksService.reportCard(snap.data!);
+                  if (card.isEmpty) {
+                    return const _Card(child: Text('No marks published yet. They appear here once the teacher publishes a test.'));
+                  }
+                  final term = card.containsKey(_term) ? _term! : card.keys.last;
+                  final rows = card[term]!;
+                  final obtained = rows.fold<num>(0, (a, r) => a + r.obtained);
+                  final max = rows.fold<num>(0, (a, r) => a + r.max);
+                  final overall = max == 0 ? 0.0 : obtained * 100 / max;
+                  final tests = snap.data!.where((m) => m.term == term).toList()
+                    ..sort((a, b) => '${a.subject}${a.name}'.compareTo('${b.subject}${b.name}'));
+                  return _reportBody(card.keys.toList(), term, rows, obtained, max, overall, tests);
+                },
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _reportBody(List<String> terms, String term, List<ReportRow> rows, num obtained, num max, double overall, List<Mark> tests) {
     const head = TextStyle(color: Colors.white, fontWeight: FontWeight.w700);
-    return ListView(
-      padding: _pad,
+    Widget cell(String t, {bool center = true, TextStyle? style}) =>
+        Padding(padding: const EdgeInsets.all(12), child: Text(t, textAlign: center ? TextAlign.center : TextAlign.start, style: style));
+    const gradeStyle = TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _Title('Report card', sub: 'Term 1 (sample results)'),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final t in terms) ChoiceChip(label: Text(t), selected: t == term, onSelected: (_) => setState(() => _term = t)),
+          ],
+        ),
+        const SizedBox(height: 12),
         RiseIn(
           child: Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
             color: _Tint.surface(context),
             child: Table(
-              columnWidths: const {0: FlexColumnWidth(2.2), 1: FlexColumnWidth(1), 2: FlexColumnWidth(1)},
+              columnWidths: const {0: FlexColumnWidth(2.2), 1: FlexColumnWidth(1.2), 2: FlexColumnWidth(1), 3: FlexColumnWidth(1)},
               defaultVerticalAlignment: TableCellVerticalAlignment.middle,
               children: [
-                const TableRow(
-                  decoration: BoxDecoration(color: AppColors.navy2),
-                  children: [
-                    Padding(padding: EdgeInsets.all(12), child: Text('Subject', style: head)),
-                    Padding(padding: EdgeInsets.all(12), child: Text('Marks', style: head, textAlign: TextAlign.center)),
-                    Padding(padding: EdgeInsets.all(12), child: Text('Grade', style: head, textAlign: TextAlign.center)),
-                  ],
+                TableRow(
+                  decoration: const BoxDecoration(color: AppColors.navy2),
+                  children: [cell('Subject', center: false, style: head), cell('Marks', style: head), cell('%', style: head), cell('Grade', style: head)],
                 ),
-                ...List.generate(reportCard.length, (i) {
-                  final r = reportCard[i];
-                  return TableRow(
+                for (var i = 0; i < rows.length; i++)
+                  TableRow(
                     decoration: BoxDecoration(color: i.isEven ? Colors.transparent : Colors.white.withValues(alpha: 0.6)),
                     children: [
-                      Padding(padding: const EdgeInsets.all(12), child: Text(r[0])),
-                      Padding(padding: const EdgeInsets.all(12), child: Text(r[1], textAlign: TextAlign.center)),
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(r[2], textAlign: TextAlign.center, style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700)),
-                      ),
+                      cell(rows[i].subject, center: false),
+                      cell('${_fmt(rows[i].obtained)} / ${_fmt(rows[i].max)}'),
+                      cell('${rows[i].percent.round()}%'),
+                      cell(rows[i].grade, style: gradeStyle),
                     ],
-                  );
-                }),
+                  ),
+                TableRow(
+                  decoration: BoxDecoration(color: AppColors.teal.withValues(alpha: 0.10)),
+                  children: [
+                    cell('Overall', center: false, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    cell('${_fmt(obtained)} / ${_fmt(max)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    cell('${overall.round()}%', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    cell(MarksService.grade(overall), style: gradeStyle),
+                  ],
+                ),
               ],
             ),
           ),
         ),
+        const SizedBox(height: 16),
+        const Text('Tests', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy)),
+        const SizedBox(height: 8),
+        for (final m in tests)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _Card(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${m.subject} · ${m.name}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                        if (m.remark.isNotEmpty) Text(m.remark, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    m.absent ? 'Absent' : (m.marks == null ? 'Not entered' : '${_fmt(m.marks!)} / ${_fmt(m.maxMarks)}'),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: m.absent ? AppColors.danger : AppColors.navy),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
