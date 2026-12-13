@@ -42,6 +42,7 @@ const _sections = <_Section>[
   _Section('Meetings', Icons.event_available_outlined),
   _Section('Alerts', Icons.notifications_rounded),
   _Section('Events & exams', Icons.event_note_rounded),
+  _Section('My classes', Icons.groups_rounded),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -129,6 +130,8 @@ class _TeacherHomeState extends State<TeacherHome> {
         );
       case 10:
         return const _EventsPage();
+      case 11:
+        return const _ClassListPage();
       default:
         return const _MessageParentsPage();
     }
@@ -2584,4 +2587,153 @@ class _UpcomingState extends State<_Upcoming> {
           );
         },
       );
+}
+
+// ------------------------------------------------------------ MY CLASSES
+
+/// The classes the teacher teaches, with each class's student list. Tap a student to see their profile.
+class _ClassListPage extends StatefulWidget {
+  const _ClassListPage();
+
+  @override
+  State<_ClassListPage> createState() => _ClassListPageState();
+}
+
+class _ClassListPageState extends State<_ClassListPage> {
+  final _info = TimetableService.teacherInfo();
+  String? _classId;
+  Future<List<ClassStudent>>? _students;
+
+  String get _schoolId => AuthService.profile?.schoolId ?? '';
+
+  void _pick(String classId) => setState(() {
+        _classId = classId;
+        _students = AttendanceService.students(_schoolId, classId);
+      });
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: _info,
+        builder: (context, snap) {
+          if (snap.hasError) return Padding(padding: _pad, child: Text('Could not load: ${snap.error}'));
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          final info = snap.data!;
+          final classes = {...info.classes, if (info.inChargeOf.isNotEmpty) info.inChargeOf}.toList()..sort();
+          if (_classId == null && classes.isNotEmpty) {
+            _classId = info.inChargeOf.isNotEmpty ? info.inChargeOf : classes.first;
+            _students = AttendanceService.students(_schoolId, _classId!);
+          }
+          return ListView(
+            padding: _pad,
+            children: [
+              const _Title('My classes', sub: 'Students in the classes you teach. Tap a student to see their profile.'),
+              if (classes.isEmpty) const _Card(child: Text('No classes are assigned to you yet. Please ask the school admin.')),
+              if (classes.isNotEmpty)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final c in classes)
+                      ChoiceChip(
+                        label: Text('${TimetableService.labelFor(c)}${c == info.inChargeOf ? ' (in-charge)' : ''}'),
+                        selected: c == _classId,
+                        onSelected: (_) => _pick(c),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 12),
+              if (_students != null)
+                FutureBuilder<List<ClassStudent>>(
+                  future: _students,
+                  builder: (context, s) {
+                    if (s.hasError) return _Card(child: Text('Could not load the class: ${s.error}'));
+                    if (!s.hasData) return const LinearProgressIndicator(minHeight: 2);
+                    final list = s.data!;
+                    if (list.isEmpty) return const _Card(child: Text('No students in this class yet.'));
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${list.length} students', style: const TextStyle(color: AppColors.muted)),
+                        const SizedBox(height: 8),
+                        for (final st in list)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _Card(
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: CircleAvatar(
+                                  backgroundColor: AppColors.teal.withValues(alpha: 0.12),
+                                  child: Text(st.rollNo.isEmpty ? '–' : st.rollNo,
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.teal)),
+                                ),
+                                title: Text(st.name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                trailing: const Icon(Icons.chevron_right_rounded),
+                                onTap: () => _showStudent(context, st, _classId == info.inChargeOf),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+            ],
+          );
+        },
+      );
+
+  void _showStudent(BuildContext context, ClassStudent st, bool inCharge) {
+    final schoolId = _schoolId;
+    final profile = AuthService.db.collection('users').doc(st.uid).get();
+    final month = inCharge ? AttendanceService.studentMonth(schoolId, st.uid, DateTime.now()) : null;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (d) => FutureBuilder(
+        future: profile,
+        builder: (d, p) {
+          final m = p.data?.data() ?? const <String, dynamic>{};
+          String v(String k) => '${m[k] ?? ''}'.trim();
+          Widget row(String a, String b) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  SizedBox(width: 130, child: Text(a, style: const TextStyle(color: AppColors.muted))),
+                  Expanded(child: Text(b.isEmpty ? 'Not set' : b, style: const TextStyle(fontWeight: FontWeight.w600))),
+                ]),
+              );
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(st.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                const SizedBox(height: 8),
+                if (p.hasError) Text('Could not load the profile: ${p.error}', style: const TextStyle(color: Colors.red)),
+                if (!p.hasData && !p.hasError) const LinearProgressIndicator(minHeight: 2),
+                row('Class', TimetableService.labelFor(_classId ?? '')),
+                row('Roll number', st.rollNo),
+                if (p.hasData) ...[
+                  row('Age', v('age') == 'null' ? '' : v('age')),
+                  row('Blood group', v('bloodGroup')),
+                  row('Parent', v('parentName')),
+                  row('Parent email', v('parentEmail')),
+                  row('Parent app', v('parentUid').isEmpty ? 'Not linked yet' : 'Linked'),
+                ],
+                if (month != null)
+                  FutureBuilder<Map<int, String>>(
+                    future: month,
+                    builder: (d, a) {
+                      final days = a.data ?? const <int, String>{};
+                      final marked = days.values.where((s) => s == 'Present' || s == 'Absent' || s == 'Leave').length;
+                      final present = days.values.where((s) => s == 'Present').length;
+                      return row('This month', marked == 0 ? 'No attendance yet' : '$present of $marked days present');
+                    },
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }

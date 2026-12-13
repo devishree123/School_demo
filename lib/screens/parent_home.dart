@@ -1153,6 +1153,7 @@ class _ProfilePageState extends State<_ProfilePage> {
                     _InfoRow('Name', child.name),
                     _InfoRow('Class', child.classId.isEmpty ? 'Not set' : TimetableService.labelFor(child.classId)),
                     _InfoRow('Roll number', child.rollNo.isEmpty ? 'Not set' : child.rollNo),
+                    if (child.classId.isNotEmpty) _ClassTeacherRow(child),
                     if (v('age').isNotEmpty) _InfoRow('Age', v('age')),
                     if (v('bloodGroup').isNotEmpty) _InfoRow('Blood group', v('bloodGroup')),
                     if (v('parentName').isNotEmpty) _InfoRow('Parent', v('parentName')),
@@ -1165,6 +1166,28 @@ class _ProfilePageState extends State<_ProfilePage> {
       },
     );
   }
+}
+
+/// The "Class teacher" row for the child's class (from classes/{classId}).
+class _ClassTeacherRow extends StatefulWidget {
+  const _ClassTeacherRow(this.child);
+  final LinkedChild child;
+
+  @override
+  State<_ClassTeacherRow> createState() => _ClassTeacherRowState();
+}
+
+class _ClassTeacherRowState extends State<_ClassTeacherRow> {
+  late final _info = TimetableService.classInfo(widget.child.schoolId, widget.child.classId);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<ClassInfo>(
+        future: _info,
+        builder: (context, s) {
+          final name = s.data?.classTeacherName ?? '';
+          return _InfoRow('Class teacher', s.hasError ? '—' : (s.hasData ? (name.isEmpty ? 'Not set' : name) : '…'));
+        },
+      );
 }
 
 /// A line of text about the linked child (empty while loading).
