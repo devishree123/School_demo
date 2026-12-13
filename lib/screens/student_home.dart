@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart';
 import '../services/activity_log.dart';
 import 'student_extras.dart';
 import '../theme.dart';
-import '../widgets/tilt_card.dart';
 
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
@@ -33,7 +31,7 @@ const _studentSections = <_StudentSection>[
   _StudentSection('Attendance', Icons.event_available_rounded),
   _StudentSection('Events & exams', Icons.event_note_rounded),
   _StudentSection('Focus & badges', Icons.timer_outlined),
-  _StudentSection('AI insights', Icons.insights_outlined),
+  _StudentSection('Study tips', Icons.insights_outlined),
   _StudentSection('Review', Icons.rate_review_outlined),
   _StudentSection('Tests', Icons.quiz_outlined),
 ];
@@ -63,7 +61,7 @@ class _StudentHomeState extends State<StudentHome> {
       const StudentAttendanceTab(),
       const StudentEventsTab(),
       const StudentFocusTab(),
-      const _AiTab(),
+      const StudentInsightsTab(),
       const StudentReviewTab(),
       const StudentTestsTab(),
     ];
@@ -213,35 +211,4 @@ class _ClassroomTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const StudentClassesTab();
-}
-
-class _AiTab extends StatelessWidget {
-  const _AiTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text('Your weekly insights', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        const Text('Generated from your homework, tests and attendance. Sample text in this demo.', style: TextStyle(color: AppColors.muted)),
-        const SizedBox(height: 12),
-        ...aiInsights.map((t) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: TiltCard(
-                color: AppColors.goldSoft,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.auto_awesome, color: AppColors.gold),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(t)),
-                  ],
-                ),
-              ),
-            )),
-      ],
-    );
-  }
 }

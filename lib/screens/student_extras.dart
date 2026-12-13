@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/event_service.dart';
 import '../services/focus_service.dart';
 import '../services/homework_service.dart';
+import '../services/insight_service.dart';
 import '../services/marks_service.dart';
 import '../services/progress_service.dart';
 import '../services/quiz_service.dart';
@@ -1813,4 +1814,122 @@ class _StudentReviewTabState extends State<StudentReviewTab> {
       child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12)),
     );
   }
+}
+
+// ------------------------------------------------------------ STUDY TIPS
+
+/// Study tips worked out from the student's own marks, attendance, homework, exams and focus time.
+class StudentInsightsTab extends StatefulWidget {
+  const StudentInsightsTab({super.key});
+
+  @override
+  State<StudentInsightsTab> createState() => _StudentInsightsTabState();
+}
+
+class _StudentInsightsTabState extends State<StudentInsightsTab> {
+  late Future<List<Insight>>? _tips = _load();
+
+  Future<List<Insight>>? _load() {
+    final p = AuthService.profile;
+    final classId = _myClassId();
+    if (p == null || p.schoolId == null || classId == null) return null;
+    return _gather(p.schoolId!, p.uid, classId);
+  }
+
+  static Future<List<Insight>> _gather(String schoolId, String uid, String classId) async {
+    final results = await Future.wait([
+      ProgressService.load(schoolId, uid, classId),
+      FocusService.watch(schoolId, uid, FocusService.weekStart()).first,
+      EventService.watchForParent(schoolId, [classId]).first,
+      HomeworkService.watchClass(schoolId, classId).first,
+      HomeworkService.watchDone(schoolId, uid).first,
+    ]);
+    final progress = results[0] as Progress;
+    final focus = <String, int>{};
+    for (final f in results[1] as List<FocusSession>) {
+      focus[f.subject] = (focus[f.subject] ?? 0) + f.minutes;
+    }
+    final exams = <UpcomingExam>[
+      for (final e in results[2] as List<SchoolEvent>)
+        if (e.isExam && DateTime.tryParse(e.date) != null) (title: e.title, subject: e.subject, date: DateTime.parse(e.date)),
+    ];
+    final done = results[4] as Map<String, bool>;
+    final todayKey = EventService.dateKey(DateTime.now());
+    final pending = [for (final h in results[3] as List<Homework>) if (done[h.id] != true) h];
+    final overdue = pending.where((h) => h.dueDate.isNotEmpty && h.dueDate.compareTo(todayKey) < 0).length;
+    return InsightService.build(
+      progress: progress,
+      focusMinutes: focus,
+      exams: exams,
+      overdueHomework: overdue,
+      pendingHomework: pending.length,
+    );
+  }
+
+  static const _look = <String, (IconData, Color)>{
+    'exam': (Icons.event_note_rounded, Color(0xFF4F46E5)),
+    'homework': (Icons.assignment_late_outlined, Color(0xFFF97316)),
+    'weak': (Icons.trending_flat_rounded, Color(0xFFDC2626)),
+    'down': (Icons.trending_down_rounded, Color(0xFFDC2626)),
+    'up': (Icons.trending_up_rounded, Color(0xFF16A34A)),
+    'attendance': (Icons.event_available_rounded, Color(0xFF0891B2)),
+    'strong': (Icons.emoji_events_outlined, AppColors.gold),
+    'focus': (Icons.timer_outlined, Color(0xFF7C3AED)),
+    'start': (Icons.auto_awesome, AppColors.gold),
+  };
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+        onRefresh: () async {
+          setState(() => _tips = _load());
+          await _tips;
+        },
+        child: ListView(
+          padding: _pad,
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            _title('Study tips', 'Made from your own marks, attendance, homework, exams and focus time. Pull down to refresh.'),
+            if (_tips == null)
+              const Text('Your class is not set yet. Please ask the school office.', style: TextStyle(color: AppColors.muted))
+            else
+              FutureBuilder<List<Insight>>(
+                future: _tips,
+                builder: (context, snap) {
+                  if (snap.hasError) return Text('Could not load: ${snap.error}', style: const TextStyle(color: Colors.red));
+                  if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                  if (snap.data!.isEmpty) {
+                    return const Text('All looks good. Keep up your routine!', style: TextStyle(color: AppColors.muted));
+                  }
+                  return Column(
+                    children: [
+                      for (final t in snap.data!)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: TiltCard(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(_look[t.kind]?.$1 ?? Icons.lightbulb_outline, color: _look[t.kind]?.$2 ?? AppColors.gold),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(t.title, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                                      const SizedBox(height: 2),
+                                      Text(t.text),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      );
 }
