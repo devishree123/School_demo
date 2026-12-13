@@ -8,10 +8,12 @@ import '../data/mock_data.dart';
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
+import '../services/chat_service.dart';
 import '../services/homework_service.dart';
 import '../services/parent_link_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
+import '../widgets/chat_view.dart';
 import '../widgets/motion.dart';
 
 /// The student's photo chosen from the device. Kept in memory while the app runs.
@@ -1235,43 +1237,51 @@ class _MessagePage extends StatefulWidget {
 }
 
 class _MessagePageState extends State<_MessagePage> {
-  final _msg = TextEditingController();
-  String _to = teachers.first[0];
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Message teacher', sub: 'Send a note to a teacher'),
-        _Card(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: _to,
-                decoration: const InputDecoration(labelText: 'Teacher'),
-                items: teachers.map((t) => DropdownMenuItem(value: t[0], child: Text(t[0]))).toList(),
-                onChanged: (v) => setState(() => _to = v ?? _to),
-              ),
-              const SizedBox(height: 12),
-              TextField(controller: _msg, maxLines: 4, decoration: const InputDecoration(labelText: 'Your message')),
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () {
-                    ActivityLog.log('Messaged a teacher', detail: '$_to: ${_msg.text.trim()}');
-                    _demo(context, 'Message sent to $_to (demo)');
-                    _msg.clear();
-                  },
-                  child: const Text('Send message'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        return ListView(
+          padding: _pad,
+          children: [
+            _Title('Message teacher', sub: child == null ? 'Talk with your child\'s teachers' : 'About ${child.name}'),
+            if (c.hasError) _Card(child: Text('Could not load messages: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && child == null)
+              const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+            if (child != null)
+              _ParentInbox(child: child),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ParentInbox extends StatefulWidget {
+  const _ParentInbox({required this.child});
+  final LinkedChild child;
+
+  @override
+  State<_ParentInbox> createState() => _ParentInboxState();
+}
+
+class _ParentInboxState extends State<_ParentInbox> {
+  late final Stream<List<ChatThread>> _threads = ChatService.watchChildThreads(widget.child.schoolId, widget.child.uid);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.child;
+    return ChatInbox(
+      schoolId: c.schoolId,
+      threads: _threads,
+      contacts: () => ChatService.parentContacts(c.schoolId, c.uid, c.name, c.classId),
+      titleOf: (t) => t.teacherName,
+      emptyText: 'No conversations yet. Tap "New message" to write to a teacher.',
     );
   }
 }

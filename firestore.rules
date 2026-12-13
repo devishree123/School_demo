@@ -300,6 +300,63 @@ service cloud.firestore {
           (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
       }
 
+      // ---- Parent-teacher messages ----
+
+      // The teacher of the conversation, or a linked parent of its child.
+      function isThreadMember(t) {
+        return (signedIn() && t.teacherUid == request.auth.uid) ||
+          (isParentOf(t.studentUid) && myProfile().schoolId == schoolId);
+      }
+
+      // May the signed-in person talk about student t.studentUid with teacher t.teacherUid?
+      // Teacher: teaches the class and the child is in it. Parent: their child, in that class, and the teacher teaches it.
+      function canChat(t) {
+        return t.studentUid in get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(t.classId)).data.get('studentUids', []) &&
+          ((isTeacherIn(schoolId) && t.teacherUid == request.auth.uid && teachesClass(t.classId)) ||
+           (isParentOf(t.studentUid) && myProfile().schoolId == schoolId && t.classId in myProfile().get('classIds', []) &&
+            t.classId in get(/databases/$(database)/documents/users/$(t.teacherUid)).data.get('classes', [])));
+      }
+
+      function threadOk(threadId, t) {
+        return t.keys().hasOnly(['studentUid', 'studentName', 'classId', 'teacherUid', 'teacherName',
+                                 'lastText', 'lastAt', 'lastBy', 'lastRead']) &&
+          threadId == t.studentUid + '_' + t.teacherUid &&
+          t.studentName is string && t.teacherName is string &&
+          t.get('lastText', '') is string && t.get('lastText', '').size() <= 200;
+      }
+
+      // threads/{studentUid}_{teacherUid}: one conversation per child per teacher.
+      match /threads/{threadId} {
+        // resource == null: anyone may learn that a conversation does not exist yet (it holds nothing).
+        allow read: if resource == null || isOwner() || isAdminOf(schoolId) || isThreadMember(resource.data);
+        allow create: if threadOk(threadId, request.resource.data) && canChat(request.resource.data) &&
+          request.resource.data.get('lastBy', request.auth.uid) == request.auth.uid &&
+          request.resource.data.get('lastRead', {}).keys().hasOnly([request.auth.uid]);
+        allow update: if threadOk(threadId, request.resource.data) &&
+          request.resource.data.studentUid == resource.data.studentUid &&
+          request.resource.data.teacherUid == resource.data.teacherUid &&
+          request.resource.data.classId == resource.data.classId &&
+          isThreadMember(resource.data) &&
+          (request.resource.data.get('lastBy', '') == resource.data.get('lastBy', '') ||
+           request.resource.data.get('lastBy', '') == request.auth.uid) &&
+          request.resource.data.get('lastRead', {}).diff(resource.data.get('lastRead', {})).affectedKeys().hasOnly([request.auth.uid]);
+        allow delete: if isOwner() || isAdminOf(schoolId);
+
+        // Messages: written by a member of the conversation as themselves, at the server time; never edited.
+        match /messages/{msgId} {
+          allow read: if isOwner() || isAdminOf(schoolId) ||
+            isThreadMember(get(/databases/$(database)/documents/schools/$(schoolId)/threads/$(threadId)).data);
+          allow create: if request.resource.data.keys().hasOnly(['from', 'fromName', 'fromRole', 'text', 'at']) &&
+            request.resource.data.from == request.auth.uid &&
+            request.resource.data.fromRole == myProfile().role &&
+            request.resource.data.text is string && request.resource.data.text.size() > 0 &&
+            request.resource.data.text.size() <= 2000 &&
+            request.resource.data.at == request.time &&
+            isThreadMember(getAfter(/databases/$(database)/documents/schools/$(schoolId)/threads/$(threadId)).data);
+          allow delete: if isOwner() || isAdminOf(schoolId);
+        }
+      }
+
       match /members/{uid} {
         allow read: if isOwner() || isAdminOf(schoolId) || (signedIn() && request.auth.uid == uid);
         allow create: if noPassword() && (isOwner() ||

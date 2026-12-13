@@ -4,9 +4,11 @@ import '../data/mock_data.dart';
 import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
+import '../services/chat_service.dart';
 import '../services/homework_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
+import '../widgets/chat_view.dart';
 import '../widgets/motion.dart';
 
 const _pad = EdgeInsets.fromLTRB(16, 12, 16, 24);
@@ -1211,41 +1213,21 @@ class _MessageParentsPage extends StatefulWidget {
 }
 
 class _MessageParentsPageState extends State<_MessageParentsPage> {
-  final _msg = TextEditingController();
-  String _to = _students.first;
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final Stream<List<ChatThread>> _threads = ChatService.watchTeacherThreads(_schoolId);
 
   @override
   Widget build(BuildContext context) {
     return ListView(
       padding: _pad,
       children: [
-        const _Title('Message parents', sub: 'Send a note to a student\'s parent'),
-        _Card(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: _to,
-                decoration: const InputDecoration(labelText: 'Student'),
-                items: _students.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                onChanged: (v) => setState(() => _to = v ?? _to),
-              ),
-              const SizedBox(height: 12),
-              TextField(controller: _msg, maxLines: 4, decoration: const InputDecoration(labelText: 'Message to the parent')),
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () {
-                    ActivityLog.log('Messaged a parent', detail: 'Parent of $_to: ${_msg.text.trim()}');
-                    _demo(context, 'Message sent to the parent of $_to (demo)');
-                    _msg.clear();
-                  },
-                  child: const Text('Send message'),
-                ),
-              ),
-            ],
-          ),
+        const _Title('Message parents', sub: 'Talk with the parents of your students'),
+        ChatInbox(
+          schoolId: _schoolId,
+          threads: _threads,
+          contacts: () => ChatService.teacherContacts(_schoolId),
+          titleOf: (t) => 'Parent of ${t.studentName} · ${TimetableService.labelFor(t.classId)}',
+          emptyText: 'No conversations yet. Tap "New message" to write to a parent.',
         ),
       ],
     );
