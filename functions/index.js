@@ -6,7 +6,8 @@
 //      firebase functions:secrets:set RAZORPAY_WEBHOOK_SECRET
 //   2. cd functions && npm install && cd .. && firebase deploy --only functions
 //   3. In the Razorpay dashboard add a webhook to the razorpayWebhook URL for "payment.captured".
-//   4. Set FeeService.onlinePaymentsEnabled = true and wire Razorpay Checkout in the parent app.
+//   4. Set FeeService.onlinePaymentsEnabled = true (lib/services/fee_service.dart), rebuild and deploy hosting.
+//      The parent app already opens Razorpay Checkout (lib/services/razorpay/) and calls these functions.
 //
 // Flow: the parent app calls createFeeOrder({schoolId, feeId, studentUid}); the server checks the caller
 // is that child's parent, takes the amount from the fee document (never from the app), and creates a

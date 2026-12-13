@@ -41,6 +41,7 @@ dependencies:
   geolocator: ^14.2.0
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
+  cloud_functions: ^7.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

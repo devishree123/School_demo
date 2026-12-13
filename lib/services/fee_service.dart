@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 import 'auth_service.dart';
 import 'notification_service.dart';
+import 'razorpay/checkout.dart';
 
 /// A fee the school charges: for the whole school or one class.
 class FeeItem {
@@ -205,4 +207,36 @@ class FeeService {
       .where('studentUid', isEqualTo: studentUid)
       .snapshots()
       .map((s) => {for (final d in s.docs) '${d.data()['feeId']}': FeePayment.fromMap(d.data())});
+
+  // ---------------------------------------------------------------- online (Razorpay, via Cloud Functions)
+
+  static HttpsCallable _fn(String name) => FirebaseFunctions.instanceFor(region: 'asia-south1').httpsCallable(name);
+
+  /// Pays [fee] for [studentUid] online. The server makes the order (amount from the fee record), Razorpay
+  /// takes the money, and the server checks Razorpay's signature before marking it paid.
+  /// Returns true when paid, false if the parent closed the payment window.
+  static Future<bool> payOnline(String schoolId, FeeItem fee, String studentUid) async {
+    final order = Map<String, dynamic>.from((await _fn('createFeeOrder').call<Map<String, dynamic>>({
+      'schoolId': schoolId,
+      'feeId': fee.id,
+      'studentUid': studentUid,
+    }))
+        .data);
+    final r = await openRazorpayCheckout(
+      keyId: '${order['keyId']}',
+      orderId: '${order['orderId']}',
+      amountPaise: (order['amount'] as num).toInt(),
+      name: 'School fee',
+      description: fee.title,
+      email: AuthService.profile?.email ?? '',
+    );
+    if (r == null) return false;
+    await _fn('verifyFeePayment').call<Map<String, dynamic>>({
+      'schoolId': schoolId,
+      'orderId': r.orderId,
+      'paymentId': r.paymentId,
+      'signature': r.signature,
+    });
+    return true;
+  }
 }

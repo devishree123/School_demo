@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/material.dart';
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -1284,17 +1285,40 @@ class _PaymentsPage extends StatefulWidget {
 class _PaymentsPageState extends State<_PaymentsPage> {
   final _lines = _childFees();
 
+  bool _paying = false;
+
   Future<void> _pay(FeeItem f) async {
-    await showDialog<void>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text('Pay ₹${f.amount}'),
-        content: const Text(
-            'Online payment is being set up by the school and will open here soon. Until then please pay at the school office; '
-            'the office records it and it shows here as paid with a receipt number.'),
-        actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
-      ),
-    );
+    if (!FeeService.onlinePaymentsEnabled) {
+      await showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Pay ₹${f.amount}'),
+          content: const Text(
+              'Online payment is being set up by the school and will open here soon. Until then please pay at the school office; '
+              'the office records it and it shows here as paid with a receipt number.'),
+          actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+        ),
+      );
+      return;
+    }
+    final child = await ParentLinkService.myChild();
+    if (child == null || !mounted) return;
+    setState(() => _paying = true);
+    try {
+      final paid = await FeeService.payOnline(child.schoolId, f, child.uid);
+      if (paid) {
+        ActivityLog.log('Paid a fee online', detail: f.title);
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('₹${f.amount} paid. Thank you!')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Payment not completed: ${e is FirebaseFunctionsException ? (e.message ?? e.code) : e}. '
+                'If money was taken, it is confirmed automatically within a few minutes.')));
+      }
+    } finally {
+      if (mounted) setState(() => _paying = false);
+    }
   }
 
   @override
@@ -1340,7 +1364,7 @@ class _PaymentsPageState extends State<_PaymentsPage> {
                         ),
                         l.$2 != null
                             ? const Chip(label: Text('Paid'))
-                            : FilledButton(onPressed: () => _pay(l.$1), child: const Text('Pay')),
+                            : FilledButton(onPressed: _paying ? null : () => _pay(l.$1), child: Text(_paying ? 'Please wait…' : 'Pay')),
                       ],
                     ),
                   ),
