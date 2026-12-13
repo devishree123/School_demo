@@ -9,6 +9,7 @@ import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
+import '../services/event_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
@@ -18,6 +19,7 @@ import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/chat_view.dart';
+import '../widgets/events_view.dart';
 import '../widgets/notifications_view.dart';
 import '../widgets/motion.dart';
 
@@ -487,7 +489,7 @@ class _HomePage extends StatelessWidget {
             _stat(Icons.payments_rounded, const Color(0xFFDC2626),
                 CountUp(value: feesDue.toDouble(), format: (v) => '₹${v.round()}', style: _statStyle), 'Fees due', 160),
             _stat(Icons.event_note_rounded, const Color(0xFF4F46E5),
-                const Text('5 Dec', style: _statStyle), 'Next exam: Maths', 240),
+                const _NextExam(style: _statStyle), 'Next exam', 240),
           ],
         ),
         ..._homeExtras(),
@@ -1369,81 +1371,79 @@ class _TeachersPageState extends State<_TeachersPage> {
 
 // ------------------------------------------------------------ 9. EVENTS
 
-class _EventsPage extends StatelessWidget {
+/// Upcoming items for the parent's children: whole-school plus each child's class.
+Stream<List<SchoolEvent>> _parentEvents() async* {
+  final kids = await ParentLinkService.myChildren();
+  if (kids.isEmpty) {
+    yield const <SchoolEvent>[];
+    return;
+  }
+  yield* EventService.watchForParent(kids.first.schoolId, [for (final k in kids) k.classId]);
+}
+
+class _EventsPage extends StatefulWidget {
   const _EventsPage();
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Events', sub: 'Upcoming school events'),
-        ...List.generate(events.length, (i) {
-          final e = events[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(color: const Color(0xFFFFEDD5), borderRadius: BorderRadius.circular(12)),
-                    child: Text(e[1], style: const TextStyle(color: Color(0xFFEA580C), fontWeight: FontWeight.w700, fontSize: 12)),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(e[0], style: const TextStyle(fontWeight: FontWeight.w600))),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
+  State<_EventsPage> createState() => _EventsPageState();
+}
+
+class _EventsPageState extends State<_EventsPage> {
+  final _stream = _parentEvents();
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          const _Title('Events', sub: 'Upcoming school events'),
+          EventList(stream: _stream, kind: EventService.event, emptyText: 'No upcoming events.'),
+        ],
+      );
 }
 
 // ------------------------------------------------------------ 10. EXAM PLANNER
 
-class _ExamPage extends StatelessWidget {
+class _ExamPage extends StatefulWidget {
   const _ExamPage();
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Exam planner', sub: 'Upcoming tests and exams'),
-        ...List.generate(examPlanner.length, (i) {
-          final e = examPlanner[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    backgroundColor: Color(0xFFE0E7FF),
-                    child: Icon(Icons.event_note_rounded, color: Color(0xFF4F46E5)),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(e[0], style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text('${e[1]} · ${e[2]}', style: const TextStyle(color: AppColors.muted)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
+  State<_ExamPage> createState() => _ExamPageState();
+}
+
+class _ExamPageState extends State<_ExamPage> {
+  final _stream = _parentEvents();
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          const _Title('Exam planner', sub: 'Upcoming tests and exams'),
+          EventList(stream: _stream, kind: EventService.exam, emptyText: 'No upcoming exams.'),
+        ],
+      );
+}
+
+/// Home stat: the date of the next exam, with its name underneath.
+class _NextExam extends StatefulWidget {
+  const _NextExam({required this.style});
+  final TextStyle style;
+
+  @override
+  State<_NextExam> createState() => _NextExamState();
+}
+
+class _NextExamState extends State<_NextExam> {
+  final _stream = _parentEvents();
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<SchoolEvent>>(
+        stream: _stream,
+        builder: (context, snap) {
+          final next = [for (final e in snap.data ?? const <SchoolEvent>[]) if (e.isExam) e];
+          if (next.isEmpty) return Text('—', style: widget.style);
+          return Text(shortDate(next.first.date), style: widget.style);
+        },
+      );
 }
 
 // ------------------------------------------------------------ 11. MESSAGE TEACHER

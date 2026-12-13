@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import '../data/mock_data.dart';
 import '../services/auth_service.dart';
 import '../services/class_setup_service.dart';
+import '../services/event_service.dart';
 import '../services/parent_link_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
+import '../widgets/events_view.dart';
 import '../widgets/motion.dart';
 import 'activity_screen.dart';
 
@@ -34,6 +36,7 @@ const _sections = <_Section>[
   _Section('Reviews', Icons.star_rounded),
   _Section('Activity', Icons.timeline_rounded),
   _Section('Classes & teachers', Icons.class_rounded),
+  _Section('Events & exams', Icons.event_note_rounded),
 ];
 
 // ----- Sample staff data -----
@@ -90,6 +93,8 @@ class _AdminHomeState extends State<AdminHome> {
         return const _ReviewsPage();
       case 9:
         return const _ClassesPage();
+      case 10:
+        return const _EventsPage();
       default:
         return ActivityFeed(schoolId: AuthService.profile?.schoolId);
     }
@@ -1760,4 +1765,42 @@ class _ClassesPageState extends State<_ClassesPage> {
       ),
     );
   }
+}
+
+// ------------------------------------------------------------ EVENTS & EXAMS
+
+/// The admin plans school-wide events and exams (or for one class). Parents are alerted.
+class _EventsPage extends StatefulWidget {
+  const _EventsPage();
+
+  @override
+  State<_EventsPage> createState() => _EventsPageState();
+}
+
+class _EventsPageState extends State<_EventsPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final _stream = EventService.watchAll(_schoolId);
+
+  Future<void> _add() async {
+    final classes = await AuthService.db.collection('schools').doc(_schoolId).collection('classes').get();
+    final ids = [for (final c in classes.docs) c.id]..sort();
+    if (!mounted) return;
+    await showAddEventDialog(context, schoolId: _schoolId, audiences: ids, allowSchool: true, initialKind: EventService.event);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          const Text('Events & exams', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy)),
+          const Text('Shown to parents and teachers. Parents are alerted when you add one.', style: TextStyle(color: AppColors.muted)),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add event or exam')),
+          ),
+          const SizedBox(height: 12),
+          EventList(stream: _stream, schoolId: _schoolId, canDelete: (_) => true),
+        ],
+      );
 }

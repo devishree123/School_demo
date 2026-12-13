@@ -4,6 +4,7 @@ import '../services/activity_log.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
+import '../services/event_service.dart';
 import '../services/homework_service.dart';
 import '../services/leave_service.dart';
 import '../services/marks_service.dart';
@@ -12,6 +13,7 @@ import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/chat_view.dart';
+import '../widgets/events_view.dart';
 import '../widgets/notifications_view.dart';
 import '../widgets/motion.dart';
 
@@ -39,6 +41,7 @@ const _sections = <_Section>[
   _Section('Leave requests', Icons.beach_access_outlined),
   _Section('Meetings', Icons.event_available_outlined),
   _Section('Alerts', Icons.notifications_rounded),
+  _Section('Events & exams', Icons.event_note_rounded),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -124,6 +127,8 @@ class _TeacherHomeState extends State<TeacherHome> {
             AlertList(hub: _hub, onOpen: _openSection),
           ],
         );
+      case 10:
+        return const _EventsPage();
       default:
         return const _MessageParentsPage();
     }
@@ -2315,27 +2320,7 @@ List<Widget> _teacherExtras(BuildContext context, void Function(int) onOpen) {
 
     const SizedBox(height: 20),
     const _Title('Upcoming', sub: 'Tests and events'),
-    _Card(
-      child: Row(
-        children: [
-          const CircleAvatar(
-            backgroundColor: Colors.white,
-            child: Icon(Icons.event_note_rounded, color: Color(0xFF4F46E5)),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Maths unit test 1', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
-                Text('5 Dec 2026 · 09:30', style: TextStyle(color: AppColors.muted)),
-              ],
-            ),
-          ),
-          FilledButton(onPressed: () => onOpen(3), child: const Text('Marks')),
-        ],
-      ),
-    ),
+    _Upcoming(onOpen: onOpen),
 
     const SizedBox(height: 20),
     const _Title('Your latest review', sub: 'What you last wrote about a student'),
@@ -2485,5 +2470,118 @@ class _TodayAttendance extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder<String>(
         future: _load(),
         builder: (context, snap) => Text(snap.data ?? '…', style: style),
+      );
+}
+
+// ------------------------------------------------------------ EVENTS & EXAMS
+
+/// Upcoming items for the teacher's classes and the whole school.
+Stream<List<SchoolEvent>> _myEvents(Future<List<String>> classes) async* {
+  final schoolId = AuthService.profile?.schoolId;
+  if (schoolId == null) {
+    yield const <SchoolEvent>[];
+    return;
+  }
+  final mine = (await classes).toSet();
+  yield* EventService.watchAll(schoolId).map((l) => [
+        for (final e in l)
+          if (e.audience == EventService.wholeSchool || mine.contains(e.audience) || e.createdBy == AuthService.profile?.uid) e
+      ]);
+}
+
+class _EventsPage extends StatefulWidget {
+  const _EventsPage();
+
+  @override
+  State<_EventsPage> createState() => _EventsPageState();
+}
+
+class _EventsPageState extends State<_EventsPage> {
+  final _info = TimetableService.teacherInfo();
+  late final _stream = _myEvents(_info.then((i) => i.classes));
+
+  Future<void> _add() async {
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId == null) return;
+    final info = await _info;
+    if (!mounted) return;
+    await showAddEventDialog(context, schoolId: schoolId, audiences: info.classes, subject: info.subject);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          const _Title('Events & exams', sub: 'Upcoming tests and school events. Parents of the class are alerted when you add one.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add exam or event')),
+          ),
+          const SizedBox(height: 12),
+          EventList(
+            stream: _stream,
+            schoolId: AuthService.profile?.schoolId,
+            canDelete: (e) => e.createdBy == AuthService.profile?.uid,
+            emptyText: 'Nothing planned yet. Add a test for your class.',
+          ),
+        ],
+      );
+}
+
+/// Home card: the next few items, with a button to the planner.
+class _Upcoming extends StatefulWidget {
+  const _Upcoming({required this.onOpen});
+  final void Function(int) onOpen;
+
+  @override
+  State<_Upcoming> createState() => _UpcomingState();
+}
+
+class _UpcomingState extends State<_Upcoming> {
+  late final _stream = _myEvents(TimetableService.teacherInfo().then((i) => i.classes));
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<SchoolEvent>>(
+        stream: _stream,
+        builder: (context, snap) {
+          final list = (snap.data ?? const <SchoolEvent>[]).take(3).toList();
+          return _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (snap.hasError) Text('Could not load: ${snap.error}', style: const TextStyle(color: Colors.red)),
+                if (!snap.hasError && list.isEmpty)
+                  const Text('Nothing planned yet.', style: TextStyle(color: AppColors.muted)),
+                for (final e in list)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: Colors.white,
+                          child: Icon(e.isExam ? Icons.event_note_rounded : Icons.celebration_rounded, color: const Color(0xFF4F46E5)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(e.title, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                              Text('${shortDate(e.date)}${e.time.isEmpty ? '' : ' · ${e.time}'} · ${audienceLabel(e.audience)}',
+                                  style: const TextStyle(color: AppColors.muted)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(onPressed: () => widget.onOpen(10), child: const Text('Open planner')),
+                ),
+              ],
+            ),
+          );
+        },
       );
 }

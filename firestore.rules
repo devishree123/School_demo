@@ -439,6 +439,38 @@ service cloud.firestore {
         allow delete: if isOwner() || isAdminOf(schoolId);
       }
 
+      // ---- Events and exam planner ----
+
+      function eventOk(d) {
+        return d.keys().hasOnly(['kind', 'title', 'date', 'time', 'subject', 'description', 'audience',
+                                 'createdBy', 'createdByName', 'createdAt', 'updatedAt']) &&
+          d.kind in ['event', 'exam'] &&
+          d.title is string && d.title.size() > 0 && d.title.size() <= 120 &&
+          d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          d.time is string && (d.time == '' || d.time.matches('[0-9]{2}:[0-9]{2}')) &&
+          d.subject is string && d.subject.size() <= 100 &&
+          d.description is string && d.description.size() <= 500 &&
+          d.audience is string && d.audience.size() > 0;
+      }
+
+      // events/{id}: a school event or exam for the whole school ("school") or one class.
+      // The admin adds for anyone; a teacher adds for a class they teach. Only the author or admin changes it.
+      match /events/{eventId} {
+        allow read: if isOwner() || isAdminOf(schoolId) || isTeacherIn(schoolId) ||
+          (resource.data.audience == 'school' && isMemberOf(schoolId)) ||
+          isParentInClass(resource.data.audience) ||
+          (isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') == resource.data.audience);
+        allow create: if eventOk(request.resource.data) && request.resource.data.createdBy == request.auth.uid &&
+          (isOwner() || isAdminOf(schoolId) ||
+           (isTeacherIn(schoolId) && request.resource.data.audience != 'school' && teachesClass(request.resource.data.audience)));
+        allow update: if eventOk(request.resource.data) &&
+          request.resource.data.createdBy == resource.data.createdBy &&
+          request.resource.data.audience == resource.data.audience &&
+          (isOwner() || isAdminOf(schoolId) || (isTeacherIn(schoolId) && resource.data.createdBy == request.auth.uid));
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.createdBy == request.auth.uid);
+      }
+
       // ---- In-app alerts ----
 
       function notificationOk(d) {
