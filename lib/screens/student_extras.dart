@@ -1,13 +1,16 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../data/mock_data.dart';
 import '../services/activity_log.dart';
+import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
+import '../services/event_service.dart';
+import '../services/homework_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
+import '../widgets/events_view.dart';
 import '../widgets/tilt_card.dart';
 
 const _pad = EdgeInsets.all(16);
@@ -44,17 +47,16 @@ class StudentDashboardTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = (AuthService.profile?.name ?? 'Student').split(' ').first;
-    final pending = homework.where((h) => !StudentProgress.doneHomework.contains('${h['subject']}: ${h['task']}')).length;
     final hour = DateTime.now().hour;
     final greeting = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
 
-    Widget stat(IconData icon, String value, String label, Color color) => Expanded(
+    Widget stat(IconData icon, Widget value, String label, Color color) => Expanded(
           child: TiltCard(
             child: Column(
               children: [
                 Icon(icon, color: color),
                 const SizedBox(height: 6),
-                Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                value,
                 Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted), textAlign: TextAlign.center),
               ],
             ),
@@ -98,11 +100,11 @@ class StudentDashboardTab extends StatelessWidget {
         const SizedBox(height: 12),
         Row(
           children: [
-            stat(Icons.local_fire_department_rounded, '${StudentProgress.streak}', 'Day streak', const Color(0xFFF97316)),
+            stat(Icons.event_available_rounded, const _MyAttendance(), 'Attendance (this month)', const Color(0xFF16A34A)),
             const SizedBox(width: 10),
-            stat(Icons.menu_book_rounded, '$pending', 'Homework due', AppColors.teal),
+            stat(Icons.menu_book_rounded, const _MyHomeworkDue(), 'Homework due', AppColors.teal),
             const SizedBox(width: 10),
-            stat(Icons.event_available_rounded, '90%', 'Attendance', const Color(0xFF16A34A)),
+            stat(Icons.event_note_rounded, const _MyNextExam(), 'Next exam', const Color(0xFF4F46E5)),
           ],
         ),
         const SizedBox(height: 16),
@@ -110,19 +112,8 @@ class StudentDashboardTab extends StatelessWidget {
             _myClassId() == null ? null : '${TimetableService.labelFor(_myClassId()!)} · ${TimetableService.today()}'),
         const _TodayClasses(),
         const SizedBox(height: 8),
-        _title('Notices'),
-        ..._notices.map((n) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: TiltCard(
-                child: Row(
-                  children: [
-                    const Icon(Icons.campaign_rounded, color: AppColors.gold),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(n)),
-                  ],
-                ),
-              ),
-            )),
+        _title('Coming up', 'School events and exams'),
+        const _MyUpcoming(),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -137,11 +128,149 @@ class StudentDashboardTab extends StatelessWidget {
 }
 
 
-const _notices = [
-  'Annual sports day on 12 Dec: wear your house colours.',
-  'Unit test 1 (Maths) on 5 Dec at 09:30.',
-  'Library books are due this Friday.',
-];
+const _statText = TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy);
+
+/// Upcoming events and exams for the student's class and the whole school.
+Stream<List<SchoolEvent>> _myEvents() {
+  final p = AuthService.profile;
+  final c = _myClassId();
+  if (p?.schoolId == null) return Stream.value(const <SchoolEvent>[]);
+  return EventService.watchForParent(p!.schoolId!, [?c]);
+}
+
+/// This month's attendance: present days out of marked days.
+class _MyAttendance extends StatefulWidget {
+  const _MyAttendance();
+
+  @override
+  State<_MyAttendance> createState() => _MyAttendanceState();
+}
+
+class _MyAttendanceState extends State<_MyAttendance> {
+  final _days = () {
+    final p = AuthService.profile;
+    if (p?.schoolId == null) return Future.value(const <int, String>{});
+    return AttendanceService.studentMonth(p!.schoolId!, p.uid, DateTime.now());
+  }();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<int, String>>(
+        future: _days,
+        builder: (context, snap) {
+          final days = snap.data ?? const <int, String>{};
+          final marked = days.values.where((s) => s == 'Present' || s == 'Absent' || s == 'Leave').length;
+          if (marked == 0) return const Text('—', style: _statText);
+          final present = days.values.where((s) => s == 'Present').length;
+          return Text('${(present * 100 / marked).round()}%', style: _statText);
+        },
+      );
+}
+
+/// Homework of the student's class not yet ticked as done.
+class _MyHomeworkDue extends StatefulWidget {
+  const _MyHomeworkDue();
+
+  @override
+  State<_MyHomeworkDue> createState() => _MyHomeworkDueState();
+}
+
+class _MyHomeworkDueState extends State<_MyHomeworkDue> {
+  final _p = AuthService.profile;
+  late final _hw = _myClassId() == null ? null : HomeworkService.watchClass(_p!.schoolId!, _myClassId()!);
+  late final _done = _p?.schoolId == null ? null : HomeworkService.watchDone(_p!.schoolId!, _p.uid);
+
+  @override
+  Widget build(BuildContext context) {
+    if (_hw == null || _done == null) return const Text('—', style: _statText);
+    return StreamBuilder<List<Homework>>(
+      stream: _hw,
+      builder: (context, hw) => StreamBuilder<Map<String, bool>>(
+        stream: _done,
+        builder: (context, d) {
+          if (!hw.hasData || !d.hasData) return const Text('—', style: _statText);
+          return Text('${hw.data!.where((h) => d.data![h.id] != true).length}', style: _statText);
+        },
+      ),
+    );
+  }
+}
+
+/// Date of the next exam for the student's class.
+class _MyNextExam extends StatefulWidget {
+  const _MyNextExam();
+
+  @override
+  State<_MyNextExam> createState() => _MyNextExamState();
+}
+
+class _MyNextExamState extends State<_MyNextExam> {
+  final _events = _myEvents();
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<SchoolEvent>>(
+        stream: _events,
+        builder: (context, snap) {
+          final exams = [for (final e in snap.data ?? const <SchoolEvent>[]) if (e.isExam) e];
+          return Text(exams.isEmpty ? '—' : shortDate(exams.first.date), style: _statText);
+        },
+      );
+}
+
+/// The next few events and exams.
+class _MyUpcoming extends StatefulWidget {
+  const _MyUpcoming();
+
+  @override
+  State<_MyUpcoming> createState() => _MyUpcomingState();
+}
+
+class _MyUpcomingState extends State<_MyUpcoming> {
+  final _events = _myEvents();
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<SchoolEvent>>(
+        stream: _events,
+        builder: (context, snap) {
+          if (snap.hasError) return Text(AuthService.friendly(snap.error!));
+          if (!snap.hasData) return const LinearProgressIndicator(minHeight: 2);
+          final list = snap.data!.take(3).toList();
+          if (list.isEmpty) {
+            return const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text('Nothing planned yet.', style: TextStyle(color: AppColors.muted)),
+            );
+          }
+          return Column(
+            children: [
+              for (final e in list)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: TiltCard(
+                    child: Row(
+                      children: [
+                        Icon(e.isExam ? Icons.event_note_rounded : Icons.campaign_rounded, color: AppColors.gold),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(e.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              Text(
+                                  '${shortDate(e.date)}${e.time.isEmpty ? '' : ' · ${e.time}'}'
+                                  '${e.subject.isEmpty ? '' : ' · ${e.subject}'}',
+                                  style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+}
 
 // ------------------------------------------------------------ HOMEWORK
 
@@ -544,24 +673,44 @@ class _StudentFocusTabState extends State<StudentFocusTab> {
 }
 
 /// Class, section, roll number and class in-charge of the signed-in student (from users/{uid}).
-class _ClassBadges extends StatelessWidget {
+class _ClassBadges extends StatefulWidget {
   const _ClassBadges();
 
   @override
+  State<_ClassBadges> createState() => _ClassBadgesState();
+}
+
+class _ClassBadgesState extends State<_ClassBadges> {
+  /// The student's profile and their class's in-charge.
+  final _data = () async {
+    final p = AuthService.profile;
+    if (p == null) return (const <String, dynamic>{}, '');
+    final d = (await AuthService.db.collection('users').doc(p.uid).get()).data() ?? const <String, dynamic>{};
+    final c = _myClassId();
+    var inCharge = '';
+    if (c != null && p.schoolId != null) {
+      try {
+        inCharge = (await TimetableService.classInfo(p.schoolId!, c)).classTeacherName;
+      } catch (_) {}
+    }
+    return (d, inCharge);
+  }();
+
+  @override
   Widget build(BuildContext context) {
-    final uid = AuthService.profile?.uid;
-    if (uid == null) return const SizedBox.shrink();
-    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      future: AuthService.db.collection('users').doc(uid).get(),
+    if (AuthService.profile == null) return const SizedBox.shrink();
+    return FutureBuilder<(Map<String, dynamic>, String)>(
+      future: _data,
       builder: (context, snap) {
-        final d = snap.data?.data() ?? const <String, dynamic>{};
+        final d = snap.data?.$1 ?? const <String, dynamic>{};
+        final inCharge = snap.data?.$2 ?? '';
         final p = AuthService.profile!;
         final className = '${d['className'] ?? p.className ?? ''}'.trim();
         final section = '${d['section'] ?? p.section ?? ''}'.trim();
         final chips = <(IconData, String)>[
           if (className.isNotEmpty) (Icons.class_rounded, section.isEmpty ? className : '$className · Section $section'),
           if ('${d['rollNo'] ?? ''}'.isNotEmpty) (Icons.badge_rounded, 'Roll ${d['rollNo']}'),
-          if ('${d['classTeacherName'] ?? ''}'.isNotEmpty) (Icons.verified_user_rounded, 'Class in-charge: ${d['classTeacherName']}'),
+          if (inCharge.isNotEmpty) (Icons.verified_user_rounded, 'Class in-charge: $inCharge'),
         ];
         if (chips.isEmpty) {
           return const Text('Class not set yet', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600));
