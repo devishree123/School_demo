@@ -1,4 +1,4 @@
-import 'package:firebase_auth/firebase_auth.dart';
+﻿import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
@@ -20,6 +20,21 @@ const bool isOwnerSite = bool.fromEnvironment('OWNER');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!firebaseConfigured) {
+    // Built without --dart-define-from-file=firebase.env.json: say so instead of failing silently.
+    runApp(const MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('This build has no Firebase keys. Build with --dart-define-from-file=firebase.env.json.',
+                textAlign: TextAlign.center),
+          ),
+        ),
+      ),
+    ));
+    return;
+  }
   await Firebase.initializeApp(options: firebaseOptions);
   ErrorLog.install();
   runApp(const SchoolApp());

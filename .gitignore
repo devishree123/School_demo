@@ -53,3 +53,6 @@ scripts/node_modules/
 
 # Cloud Functions
 functions/node_modules/
+
+# Firebase web keys (passed with --dart-define-from-file)
+firebase.env.json
