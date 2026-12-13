@@ -742,3 +742,158 @@ class _ClassBadgesState extends State<_ClassBadges> {
     );
   }
 }
+
+// ------------------------------------------------------------ CLASSES
+
+/// The student's subjects and who teaches each one, from their class record.
+class StudentClassesTab extends StatefulWidget {
+  const StudentClassesTab({super.key});
+
+  @override
+  State<StudentClassesTab> createState() => _StudentClassesTabState();
+}
+
+class _StudentClassesTabState extends State<StudentClassesTab> {
+  final _classId = _myClassId();
+  final _schoolId = AuthService.profile?.schoolId;
+  late final Future<ClassInfo>? _info =
+      _classId == null || _schoolId == null ? null : TimetableService.classInfo(_schoolId, _classId);
+  late final Stream<Map<String, List<Period>>>? _week =
+      _classId == null || _schoolId == null ? null : TimetableService.watch(_schoolId, _classId);
+
+  void _open(({String subject, String teacherName, String teacherUid}) s, Map<String, List<Period>> week) {
+    final periods = [
+      for (final d in TimetableService.days)
+        for (final p in week[d] ?? const <Period>[])
+          if (p.subject == s.subject) (d, p),
+    ];
+    final homework = HomeworkService.watchClass(_schoolId!, _classId!);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.subject, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                Text(s.teacherName.isEmpty ? 'Teacher not set yet' : 'Teacher: ${s.teacherName}',
+                    style: const TextStyle(color: AppColors.muted)),
+                const SizedBox(height: 14),
+                Text('This week (${periods.length} ${periods.length == 1 ? 'period' : 'periods'})',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                if (periods.isEmpty) const Text('Not in the timetable yet.', style: TextStyle(color: AppColors.muted)),
+                for (final (d, p) in periods)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('$d · ${p.start} – ${p.end}${p.teacherName.isEmpty ? '' : ' · ${p.teacherName}'}'),
+                  ),
+                const SizedBox(height: 14),
+                const Text('Homework', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                StreamBuilder<List<Homework>>(
+                  stream: homework,
+                  builder: (context, h) {
+                    final list = [for (final x in h.data ?? const <Homework>[]) if (x.subject == s.subject) x].take(5).toList();
+                    if (!h.hasData) return const LinearProgressIndicator(minHeight: 2);
+                    if (list.isEmpty) return const Text('No homework for this subject.', style: TextStyle(color: AppColors.muted));
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final x in list)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text('• ${x.task}  (due ${x.due})'),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_info == null) {
+      return ListView(padding: _pad, children: [
+        _title('My classes'),
+        const Text('Your class is not set yet. Please ask the school office.', style: TextStyle(color: AppColors.muted)),
+      ]);
+    }
+    return FutureBuilder<ClassInfo>(
+      future: _info,
+      builder: (context, info) => StreamBuilder<Map<String, List<Period>>>(
+        stream: _week,
+        builder: (context, week) {
+          final w = week.data ?? const <String, List<Period>>{};
+          int perWeek(String subject) => [for (final d in w.values) ...d].where((p) => p.subject == subject).length;
+          return ListView(
+            padding: _pad,
+            children: [
+              _title('My classes', TimetableService.labelFor(_classId!)),
+              if (info.hasError) Text(AuthService.friendly(info.error!)),
+              if (!info.hasData && !info.hasError) const LinearProgressIndicator(minHeight: 2),
+              if (info.hasData) ...[
+                if (info.data!.classTeacherName.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: TiltCard(
+                      color: AppColors.goldSoft,
+                      child: Row(children: [
+                        const Icon(Icons.verified_user_rounded, color: AppColors.gold),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text('Class in-charge: ${info.data!.classTeacherName}',
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                      ]),
+                    ),
+                  ),
+                if (info.data!.subjects.isEmpty)
+                  const Text('No subjects have been set for your class yet.', style: TextStyle(color: AppColors.muted)),
+                for (final sub in info.data!.subjects)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: TiltCard(
+                      child: Row(
+                        children: [
+                          const CircleAvatar(backgroundColor: AppColors.tealSoft, child: Icon(Icons.menu_book, color: AppColors.teal)),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(sub.subject, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                Text(sub.teacherName.isEmpty ? 'Teacher not set yet' : sub.teacherName,
+                                    style: const TextStyle(color: AppColors.muted)),
+                                const SizedBox(height: 4),
+                                Chip(
+                                  label: Text('${perWeek(sub.subject)} periods a week'),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ],
+                            ),
+                          ),
+                          FilledButton.tonal(onPressed: () => _open(sub, w), child: const Text('Open')),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

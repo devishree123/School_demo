@@ -208,43 +208,7 @@ class _ClassroomTab extends StatelessWidget {
   const _ClassroomTab();
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text('My classes', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
-        ...courses.map((c) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: TiltCard(
-                child: Row(
-                  children: [
-                    const CircleAvatar(backgroundColor: AppColors.tealSoft, child: Icon(Icons.menu_book, color: AppColors.teal)),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(c[0], style: const TextStyle(fontWeight: FontWeight.w700)),
-                          Text(c[2], style: const TextStyle(color: AppColors.muted)),
-                          const SizedBox(height: 4),
-                          Chip(label: Text(c[1]), visualDensity: VisualDensity.compact),
-                        ],
-                      ),
-                    ),
-                    FilledButton.tonal(
-                      onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Opens ${c[1]} in the build phase (demo).')),
-                      ),
-                      child: const Text('Open'),
-                    ),
-                  ],
-                ),
-              ),
-            )),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const StudentClassesTab();
 }
 
 class _AiTab extends StatelessWidget {
