@@ -119,6 +119,8 @@ class EventService {
     final classes = audience == wholeSchool ? allClassIds : [audience];
     await Future.wait([
       for (final c in classes) NotificationService.toClassParents(schoolId, c, type: 'notice', title: title0, body: body, section: section),
+      for (final c in classes)
+        NotificationService.toClassStudents(schoolId, c, type: 'notice', title: title0, body: body, section: 'Events & exams'),
     ]);
   }
 

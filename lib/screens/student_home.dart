@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../services/activity_log.dart';
+import '../services/auth_service.dart';
+import '../services/notification_service.dart';
 import 'student_extras.dart';
 import '../theme.dart';
+import '../widgets/notifications_view.dart';
 
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
@@ -34,7 +37,10 @@ const _studentSections = <_StudentSection>[
   _StudentSection('Study tips', Icons.insights_outlined),
   _StudentSection('Review', Icons.rate_review_outlined),
   _StudentSection('Tests', Icons.quiz_outlined),
+  _StudentSection('Alerts', Icons.notifications_rounded),
 ];
+
+const _alertsTab = 11;
 
 class _StudentHomeState extends State<StudentHome> {
   int _tab = 0;
@@ -44,10 +50,34 @@ class _StudentHomeState extends State<StudentHome> {
     ActivityLog.log('Opened ${_studentSections[i].label}');
   }
 
+  NotificationHub? _hub;
+
+  /// Opens a section by its label (used by alerts).
+  void _openSection(String label) {
+    final i = _studentSections.indexWhere((s) => s.label == label);
+    if (i >= 0) _go(i);
+  }
+
   @override
   void initState() {
     super.initState();
     ActivityLog.log('Signed in');
+    final schoolId = AuthService.profile?.schoolId;
+    final classId = studentClassId();
+    if (schoolId != null) {
+      _hub = NotificationHub(
+        schoolId: schoolId,
+        classIds: Future.value([if (classId != null) NotificationService.studentsOf(classId)]),
+      )..onNew = (n) {
+          if (mounted) showNewAlert(context, n, _openSection);
+        };
+    }
+  }
+
+  @override
+  void dispose() {
+    _hub?.dispose();
+    super.dispose();
   }
 
   @override
@@ -64,6 +94,15 @@ class _StudentHomeState extends State<StudentHome> {
       const StudentInsightsTab(),
       const StudentReviewTab(),
       const StudentTestsTab(),
+      ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('Alerts', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
+          const Text('New homework, marks, tests and events for your class', style: TextStyle(color: AppColors.muted)),
+          const SizedBox(height: 12),
+          AlertList(hub: _hub, onOpen: _openSection),
+        ],
+      ),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
 
@@ -88,6 +127,7 @@ class _StudentHomeState extends State<StudentHome> {
             Builder(
               builder: (ctx) => _StudentTopBar(
                 onMenu: wide ? null : () => Scaffold.of(ctx).openDrawer(),
+                bell: AlertBell(hub: _hub, onTap: () => _go(_alertsTab)),
               ),
             ),
             Expanded(
@@ -122,8 +162,9 @@ class _StudentHomeState extends State<StudentHome> {
 }
 
 class _StudentTopBar extends StatelessWidget {
-  const _StudentTopBar({this.onMenu});
+  const _StudentTopBar({this.onMenu, this.bell});
   final VoidCallback? onMenu;
+  final Widget? bell;
 
   @override
   Widget build(BuildContext context) {
@@ -154,6 +195,7 @@ class _StudentTopBar extends StatelessWidget {
               ],
             ),
           ),
+          ?bell,
         ],
       ),
     );

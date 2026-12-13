@@ -100,8 +100,12 @@ class HomeworkService {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
-    await NotificationService.toClassParents(schoolId, classId,
-        type: 'homework', title: 'New homework: ${subject.trim()}', body: task, section: 'Homework');
+    await Future.wait([
+      NotificationService.toClassParents(schoolId, classId,
+          type: 'homework', title: 'New homework: ${subject.trim()}', body: task, section: 'Homework'),
+      NotificationService.toClassStudents(schoolId, classId,
+          type: 'homework', title: 'New homework: ${subject.trim()}', body: task, section: 'Homework'),
+    ]);
     return ref.id;
   }
 

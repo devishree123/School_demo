@@ -47,7 +47,8 @@ class AppNotification {
 ///   schools/{schoolId}/notifications/{id}
 ///     { toUid: uid or "", toClassId: classId or "", type, title, body, section, fromUid, fromName, createdAt }
 ///     toUid      - for one person
-///     toClassId  - for the parents of every child in that class
+///     toClassId  - for the parents of every child in that class ("class-8-B"),
+///                  or for its students ("students-class-8-B")
 ///   schools/{schoolId}/notificationSeen/{uid}
 ///     { seenAt } - when that person last opened their alerts; newer ones are unread
 ///
@@ -100,6 +101,18 @@ class NotificationService {
     if (classId.isEmpty) return;
     try {
       await _col(schoolId).add(_data(toClassId: classId, type: type, title: title, body: body, section: section));
+    } catch (_) {}
+  }
+
+  /// The toClassId used for alerts meant for the students (not the parents) of a class.
+  static String studentsOf(String classId) => 'students-$classId';
+
+  /// Alerts the students of [classId]. Never throws.
+  static Future<void> toClassStudents(String schoolId, String classId,
+      {required String type, required String title, String body = '', required String section}) async {
+    if (classId.isEmpty) return;
+    try {
+      await _col(schoolId).add(_data(toClassId: studentsOf(classId), type: type, title: title, body: body, section: section));
     } catch (_) {}
   }
 

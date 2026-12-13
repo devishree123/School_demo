@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_service.dart';
+import 'notification_service.dart';
 
 /// One multiple-choice question.
 class QuizQuestion {
@@ -128,6 +129,8 @@ class QuizService {
       })
       ..set(_col(schoolId, 'quizKeys').doc(ref.id), {'classId': classId, 'teacherUid': p.uid, 'answers': answers});
     await batch.commit();
+    await NotificationService.toClassStudents(schoolId, classId,
+        type: 'test', title: 'New test: $title', body: '$subject · ${questions.length} questions', section: 'Tests');
   }
 
   static Future<void> setResultsOpen(String schoolId, String quizId, bool open) =>

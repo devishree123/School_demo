@@ -56,6 +56,7 @@ const db = {
   [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
   [`schools/${S}/focusSessions/fs1`]: { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW },
   [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
+  [`schools/${S}/notifications/n3`]: { toUid: '', toClassId: 'students-' + C8 },
   [`schools/${S}/quizzes/q1`]: { classId: C8, subject: 'Maths', title: 'Q1', questions: [{ q: '1+1', options: ['1', '2'] }], resultsOpen: true, teacherUid: 't1', teacherName: 'T1' },
   [`schools/${S}/quizzes/q2`]: { classId: C8, subject: 'Maths', title: 'Q2', questions: [{ q: '2+2', options: ['4', '5'] }], resultsOpen: false, teacherUid: 't1', teacherName: 'T1' },
   [`schools/${S}/quizzes/q3`]: { classId: C8, subject: 'Maths', title: 'Q3', questions: [{ q: '3+3', options: ['6', '7'] }, { q: '1+0', options: ['1', '0'] }], resultsOpen: true, teacherUid: 't1', teacherName: 'T1' },
@@ -213,6 +214,14 @@ t('parent reads own alert', 'p1', 'get', `schools/${S}/notifications/n1`, 'ALLOW
 t('others cannot read the alert', 'p2', 'get', `schools/${S}/notifications/n1`, 'DENY');
 t('parent reads class alert', 'p1', 'get', `schools/${S}/notifications/n2`, 'ALLOW');
 t('other class parent cannot read class alert', 'p2', 'get', `schools/${S}/notifications/n2`, 'DENY');
+const stuAlert = { toUid: '', toClassId: 'students-' + C8, type: 'test', title: 'New test', body: '', section: 'Tests', fromUid: 't1', fromName: 'T1', createdAt: NOW };
+t('student reads own class student alert', 's1', 'get', `schools/${S}/notifications/n3`, 'ALLOW');
+t('student of other class cannot read it', 's2', 'get', `schools/${S}/notifications/n3`, 'DENY');
+t('parent cannot read student alert', 'p1', 'get', `schools/${S}/notifications/n3`, 'DENY');
+t('student cannot read parent class alert', 's1', 'get', `schools/${S}/notifications/n2`, 'DENY');
+t('teacher alerts students of own class', 't1', 'create', `schools/${S}/notifications/n9`, 'ALLOW', stuAlert);
+t('teacher cannot alert students of other class', 't2', 'create', `schools/${S}/notifications/n9`, 'DENY', { ...stuAlert, fromUid: 't2' });
+t('student cannot alert the class', 's1', 'create', `schools/${S}/notifications/n9`, 'DENY', { ...stuAlert, fromUid: 's1' });
 
 // Students (signed in as themselves)
 t('student reads own profile', 's1', 'get', 'users/s1', 'ALLOW');

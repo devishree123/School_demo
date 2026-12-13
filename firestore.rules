@@ -701,21 +701,25 @@ service cloud.firestore {
         return d.keys().hasOnly(['toUid', 'toClassId', 'type', 'title', 'body', 'section', 'fromUid', 'fromName', 'createdAt']) &&
           d.fromUid == request.auth.uid && d.createdAt == request.time &&
           d.toUid is string && d.toClassId is string && (d.toUid == '') != (d.toClassId == '') &&
-          d.type in ['homework', 'marks', 'attendance', 'leave', 'meeting', 'review', 'message', 'notice'] &&
+          d.type in ['homework', 'marks', 'attendance', 'leave', 'meeting', 'review', 'message', 'notice', 'test'] &&
           d.title is string && d.title.size() > 0 && d.title.size() <= 120 &&
           d.body is string && d.body.size() <= 300 && d.section is string && d.section.size() <= 50;
       }
 
-      // notifications/{id}: an alert for one person (toUid) or for the parents of a class (toClassId).
+      // notifications/{id}: an alert for one person (toUid), for the parents of a class (toClassId = classId)
+      // or for the students of a class (toClassId = 'students-' + classId).
       // A teacher alerts the parents of the classes they teach, or one parent of a child they teach;
       // a parent alerts one teacher of their child's class; the admin alerts anyone in the school.
       match /notifications/{nId} {
         allow read: if isOwner() || isAdminOf(schoolId) ||
           (signedIn() && resource.data.toUid == request.auth.uid) ||
-          (resource.data.toClassId != '' && isParentInClass(resource.data.toClassId));
+          (resource.data.toClassId != '' && isParentInClass(resource.data.toClassId)) ||
+          (isMemberOf(schoolId) && myProfile().role == 'student' && myProfile().get('classId', '') != '' &&
+           resource.data.toClassId == 'students-' + myProfile().get('classId', ''));
         allow create: if notificationOk(request.resource.data) && (
           isOwner() || isAdminOf(schoolId) ||
-          (request.resource.data.toClassId != '' && isTeacherIn(schoolId) && teachesClass(request.resource.data.toClassId)) ||
+          (request.resource.data.toClassId != '' && isTeacherIn(schoolId) &&
+           teachesClass(request.resource.data.toClassId.replace('^students-', ''))) ||
           (request.resource.data.toUid != '' && myProfile().schoolId == schoolId &&
            get(/databases/$(database)/documents/users/$(request.resource.data.toUid)).data.schoolId == schoolId &&
            ((isTeacherIn(schoolId) &&

@@ -514,6 +514,9 @@ class _StudentMarksTabState extends State<StudentMarksTab> {
 
 // ------------------------------------------------------------ TIMETABLE
 
+/// The signed-in student's class id, for other screens.
+String? studentClassId() => _myClassId();
+
 /// The student's class id ("class-8-B"), from their class and section; null if not set.
 String? _myClassId() {
   final p = AuthService.profile;

@@ -232,8 +232,12 @@ class MarksService {
     }
     await batch.commit();
     if (published) {
-      await NotificationService.toClassParents(schoolId, a.classId,
-          type: 'marks', title: 'Marks published: ${a.name} · ${a.subject}', body: '${a.term}, out of ${a.maxMarks}', section: 'Report card');
+      await Future.wait([
+        NotificationService.toClassParents(schoolId, a.classId,
+            type: 'marks', title: 'Marks published: ${a.name} · ${a.subject}', body: '${a.term}, out of ${a.maxMarks}', section: 'Report card'),
+        NotificationService.toClassStudents(schoolId, a.classId,
+            type: 'marks', title: 'Marks published: ${a.name} · ${a.subject}', body: '${a.term}, out of ${a.maxMarks}', section: 'My marks'),
+      ]);
     }
   }
 

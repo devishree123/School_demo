@@ -93,6 +93,7 @@ class AlertBell extends StatelessWidget {
 
 IconData _iconFor(String type) => switch (type) {
       'homework' => Icons.menu_book_rounded,
+      'test' => Icons.quiz_outlined,
       'marks' => Icons.workspace_premium_rounded,
       'attendance' => Icons.how_to_reg_rounded,
       'leave' => Icons.beach_access_outlined,
