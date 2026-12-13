@@ -11,6 +11,7 @@ import '../services/homework_service.dart';
 import '../services/marks_service.dart';
 import '../services/progress_service.dart';
 import '../services/quiz_service.dart';
+import '../services/teacher_review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/events_view.dart';
@@ -1643,6 +1644,173 @@ class _QuizResultState extends State<_QuizResult> {
           subtitle: Text(right ? 'Your answer: ${opt(mine)}' : 'Your answer: ${opt(mine)}\nRight answer: ${opt(key[i])}'),
         ),
       ),
+    );
+  }
+}
+
+// ------------------------------------------------------------ REVIEW TEACHERS
+
+/// The student rates a teacher of their class. The school admin checks it first; the teacher then
+/// sees the stars and words, never the student's name.
+class StudentReviewTab extends StatefulWidget {
+  const StudentReviewTab({super.key});
+
+  @override
+  State<StudentReviewTab> createState() => _StudentReviewTabState();
+}
+
+class _StudentReviewTabState extends State<StudentReviewTab> {
+  final _schoolId = AuthService.profile?.schoolId;
+  final _classId = _myClassId();
+  late final _teachers = _classId == null ? null : TeacherReviewService.teachersOf(_schoolId!, _classId);
+  late final _mine = _schoolId == null ? null : TeacherReviewService.watchMine(_schoolId);
+  final _text = TextEditingController();
+  String? _teacherUid;
+  int _stars = 0;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit(List<({String uid, String name, String subject})> teachers) async {
+    final t = teachers.where((t) => t.uid == _teacherUid).firstOrNull;
+    if (t == null || _stars == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose a teacher and a star rating.')));
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await TeacherReviewService.submit(_schoolId!,
+          classId: _classId!, teacherUid: t.uid, teacherName: t.name, subject: t.subject, rating: _stars, text: _text.text);
+      ActivityLog.log('Submitted a review', detail: '${t.name} · $_stars stars');
+      if (!mounted) return;
+      setState(() {
+        _text.clear();
+        _stars = 0;
+        _teacherUid = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Thank you. The school checks your review before the teacher sees it.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send: ${AuthService.friendly(e)}')));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_teachers == null) {
+      return ListView(padding: _pad, children: [
+        _title('Review your teachers'),
+        const Text('Your class is not set yet. Please ask the school office.', style: TextStyle(color: AppColors.muted)),
+      ]);
+    }
+    return ListView(
+      padding: _pad,
+      children: [
+        _title('Review your teachers', 'The school checks each review first. Your teacher never sees your name.'),
+        FutureBuilder<List<({String uid, String name, String subject})>>(
+          future: _teachers,
+          builder: (context, snap) {
+            if (snap.hasError) return Text('Could not load teachers: ${snap.error}', style: const TextStyle(color: Colors.red));
+            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            final teachers = snap.data!;
+            if (teachers.isEmpty) {
+              return const Text('No teachers have been set for your class yet.', style: TextStyle(color: AppColors.muted));
+            }
+            return TiltCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: _teacherUid,
+                    decoration: const InputDecoration(labelText: 'Teacher'),
+                    items: [for (final t in teachers) DropdownMenuItem(value: t.uid, child: Text('${t.name} · ${t.subject}'))],
+                    onChanged: (v) => setState(() => _teacherUid = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: List.generate(
+                      5,
+                      (i) => IconButton(
+                        tooltip: '${i + 1} star${i == 0 ? '' : 's'}',
+                        onPressed: () => setState(() => _stars = i + 1),
+                        icon: Icon(i < _stars ? Icons.star : Icons.star_border, color: AppColors.gold, size: 30),
+                      ),
+                    ),
+                  ),
+                  TextField(
+                    controller: _text,
+                    maxLines: 3,
+                    maxLength: 1000,
+                    decoration: const InputDecoration(labelText: 'What went well, and what could be better?'),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _sending ? null : () => _submit(teachers),
+                      child: Text(_sending ? 'Sending...' : 'Send review'),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text('Reviewing the same teacher again replaces your earlier review.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 20),
+        const Text('My reviews', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+        const SizedBox(height: 8),
+        StreamBuilder<List<TeacherReview>>(
+          stream: _mine,
+          builder: (context, snap) {
+            if (snap.hasError) return Text('Could not load: ${snap.error}', style: const TextStyle(color: Colors.red));
+            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            if (snap.data!.isEmpty) return const Text('You have not written any reviews yet.', style: TextStyle(color: AppColors.muted));
+            return Column(
+              children: [
+                for (final r in snap.data!)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TiltCard(
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${r.teacherName} · ${r.subject}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [for (var i = 0; i < 5; i++) Icon(i < r.rating ? Icons.star : Icons.star_border, color: AppColors.gold, size: 16)]),
+                            if (r.text.isNotEmpty) Text(r.text),
+                          ],
+                        ),
+                        trailing: _statusPill(r.status),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _statusPill(String status) {
+    final (label, color) = switch (status) {
+      'approved' => ('Shown to teacher', Colors.green),
+      'rejected' => ('Not approved', Colors.red),
+      _ => ('Waiting for school', Colors.orange),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+      child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12)),
     );
   }
 }

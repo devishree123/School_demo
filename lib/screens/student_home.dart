@@ -64,7 +64,7 @@ class _StudentHomeState extends State<StudentHome> {
       const StudentEventsTab(),
       const StudentFocusTab(),
       const _AiTab(),
-      const _RateTab(),
+      const StudentReviewTab(),
       const StudentTestsTab(),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
@@ -241,89 +241,6 @@ class _AiTab extends StatelessWidget {
                 ),
               ),
             )),
-      ],
-    );
-  }
-}
-
-class _RateTab extends StatefulWidget {
-  const _RateTab();
-
-  @override
-  State<_RateTab> createState() => _RateTabState();
-}
-
-class _RateTabState extends State<_RateTab> {
-  String _type = 'Teacher';
-  final _name = TextEditingController();
-  final _comment = TextEditingController();
-  int _stars = 0;
-
-  void _submit() {
-    if (_name.text.trim().isEmpty || _stars == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add a name and a star rating.')));
-      return;
-    }
-    reviews.add(ReviewItem(
-      target: _name.text.trim(),
-      targetType: _type,
-      rating: _stars,
-      comment: _comment.text.trim(),
-    ));
-    ActivityLog.log('Submitted a review', detail: '$_type · ${_name.text.trim()} · $_stars stars');
-    setState(() {
-      _name.clear();
-      _comment.clear();
-      _stars = 0;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Thank you. Your review is checked by the school before it is shown.'),
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text('Rate teachers, staff and the school admin', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        const Text('Your name is never shown to the person you review.', style: TextStyle(color: AppColors.muted)),
-        const SizedBox(height: 14),
-        TiltCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: _type,
-                decoration: const InputDecoration(labelText: 'Who are you rating?'),
-                items: const ['Teacher', 'Staff', 'School admin']
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                    .toList(),
-                onChanged: (v) => setState(() => _type = v ?? _type),
-              ),
-              const SizedBox(height: 12),
-              TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name (for example, Mr. Ravi, Maths)')),
-              const SizedBox(height: 12),
-              Row(
-                children: List.generate(5, (i) => IconButton(
-                      onPressed: () => setState(() => _stars = i + 1),
-                      icon: Icon(i < _stars ? Icons.star : Icons.star_border, color: AppColors.gold, size: 30),
-                    )),
-              ),
-              TextField(
-                controller: _comment,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'What went well, and what could be better?'),
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(onPressed: _submit, child: const Text('Submit review')),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }

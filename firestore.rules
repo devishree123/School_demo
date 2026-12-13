@@ -645,6 +645,56 @@ service cloud.firestore {
           (isTeacherIn(schoolId) && teachesClass(resource.data.classId));
       }
 
+      // ---- Students' reviews of teachers ----
+      // teacherReviews/{studentUid}_{teacherUid}: written by the student about a teacher of their class;
+      // read by that student and the admin only. The admin approves or rejects.
+      // teacherFeedback/{same id}: the approved copy the teacher reads, without the student's name or class.
+
+      function teachesInClass(teacherUid, classId) {
+        let t = get(/databases/$(database)/documents/users/$(teacherUid)).data;
+        return t.role == 'teacher' && t.schoolId == schoolId &&
+          (classId in t.get('classes', []) || t.get('classTeacherOf', '') == classId);
+      }
+
+      function studentReviewOk(reviewId, d) {
+        return d.keys().hasOnly(['teacherUid', 'teacherName', 'subject', 'classId', 'studentUid', 'studentName',
+                                 'rating', 'text', 'status', 'createdAt']) &&
+          d.studentUid == request.auth.uid && reviewId == request.auth.uid + '_' + d.teacherUid &&
+          d.studentName == myProfile().name &&
+          d.status == 'pending' && d.createdAt == request.time &&
+          d.rating is int && d.rating >= 1 && d.rating <= 5 &&
+          d.text is string && d.text.size() <= 1000 &&
+          d.subject is string && d.subject.size() <= 100 &&
+          d.teacherName is string && d.teacherName.size() <= 100 &&
+          isStudentInClass(d.classId) && teachesInClass(d.teacherUid, d.classId);
+      }
+
+      match /teacherReviews/{reviewId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (signedIn() && resource.data.studentUid == request.auth.uid);
+        allow create: if studentReviewOk(reviewId, request.resource.data);
+        allow update: if studentReviewOk(reviewId, request.resource.data) ||
+          ((isOwner() || isAdminOf(schoolId)) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt']) &&
+           request.resource.data.status in ['approved', 'rejected'] && request.resource.data.decidedAt == request.time);
+        allow delete: if isOwner() || isAdminOf(schoolId) ||
+          (signedIn() && resource.data.studentUid == request.auth.uid);
+      }
+
+      match /teacherFeedback/{reviewId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
+        allow create, update: if (isOwner() || isAdminOf(schoolId)) &&
+          request.resource.data.keys().hasOnly(['reviewId', 'teacherUid', 'subject', 'rating', 'text', 'approvedAt']) &&
+          request.resource.data.reviewId == reviewId && request.resource.data.approvedAt == request.time &&
+          getAfter(/databases/$(database)/documents/schools/$(schoolId)/teacherReviews/$(reviewId)).data.status == 'approved' &&
+          getAfter(/databases/$(database)/documents/schools/$(schoolId)/teacherReviews/$(reviewId)).data.teacherUid == request.resource.data.teacherUid &&
+          getAfter(/databases/$(database)/documents/schools/$(schoolId)/teacherReviews/$(reviewId)).data.rating == request.resource.data.rating &&
+          getAfter(/databases/$(database)/documents/schools/$(schoolId)/teacherReviews/$(reviewId)).data.text == request.resource.data.text &&
+          getAfter(/databases/$(database)/documents/schools/$(schoolId)/teacherReviews/$(reviewId)).data.subject == request.resource.data.subject;
+        allow delete: if isOwner() || isAdminOf(schoolId);
+      }
+
       // ---- In-app alerts ----
 
       function notificationOk(d) {

@@ -8,6 +8,8 @@ import '../services/class_setup_service.dart';
 import '../services/event_service.dart';
 import '../services/fee_service.dart';
 import '../services/parent_link_service.dart';
+import '../services/activity_log.dart';
+import '../services/teacher_review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/events_view.dart';
@@ -111,8 +113,7 @@ class _AdminHomeState extends State<AdminHome> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 800;
-    final pending = leaveRequests.where((l) => l.status == 'Pending').length +
-        reviews.where((r) => r.targetType != 'Student' && !r.approved).length;
+    final pending = leaveRequests.where((l) => l.status == 'Pending').length;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -357,7 +358,6 @@ class _AdminDashboard extends StatelessWidget {
   Widget build(BuildContext context) {
     final present = staffPresentToday.values.where((v) => v).length;
     final leavePending = leaveRequests.where((l) => l.status == 'Pending').length;
-    final reviewsWaiting = reviews.where((r) => r.targetType != 'Student' && !r.approved).length;
     final payroll = monthlyPayroll.fold<int>(0, (a, p) => a + int.parse(p[1].replaceAll(',', '')));
 
     return ListView(
@@ -414,7 +414,7 @@ class _AdminDashboard extends StatelessWidget {
             _stat(Icons.payments_rounded, const Color(0xFF16A34A),
                 CountUp(value: payroll.toDouble(), format: (v) => 'â‚¹${v.round()}', style: _statStyle), 'Payroll this month', 160),
             _stat(Icons.star_rounded, const Color(0xFF7C3AED),
-                CountUp(value: reviewsWaiting.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Reviews to check', 240),
+                const _ReviewsWaiting(style: _statStyle), 'Reviews to check', 240),
           ],
         ),
       ],
@@ -1490,51 +1490,110 @@ class _ReviewsPage extends StatefulWidget {
 }
 
 class _ReviewsPageState extends State<_ReviewsPage> {
+  final _schoolId = AuthService.profile?.schoolId;
+  late final _stream = _schoolId == null ? null : TeacherReviewService.watchAll(_schoolId!);
+
+  Future<void> _decide(TeacherReview r, bool approve) async {
+    try {
+      approve ? await TeacherReviewService.approve(_schoolId!, r) : await TeacherReviewService.reject(_schoolId!, r);
+      ActivityLog.log(approve ? 'Approved a review' : 'Rejected a review', detail: r.teacherName);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: ${AuthService.friendly(e)}')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final staffReviews = reviews.where((r) => r.targetType != 'Student').toList();
     return ListView(
       padding: _pad,
       children: [
-        const _Title('Reviews', sub: 'Student reviews. Shown to staff only after you approve.'),
-        ...List.generate(staffReviews.length, (i) {
-          final r = staffReviews[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        const _Title('Reviews', sub: "Students' reviews of teachers. A teacher sees one only after you approve it, without the student's name."),
+        if (_stream == null)
+          const Text('Your school is not set.', style: TextStyle(color: AppColors.muted))
+        else
+          StreamBuilder<List<TeacherReview>>(
+            stream: _stream,
+            builder: (context, snap) {
+              if (snap.hasError) return Text('Could not load: ${snap.error}', style: const TextStyle(color: Colors.red));
+              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              final list = snap.data!;
+              if (list.isEmpty) return const Text('No reviews yet.', style: TextStyle(color: AppColors.muted));
+              return Column(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text('${r.target} Â· ${r.targetType}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
-                      ),
-                      _Pill(r.approved ? 'Approved' : 'Waiting', r.approved ? const Color(0xFF16A34A) : const Color(0xFFF59E0B)),
-                    ],
-                  ),
-                  Row(children: List.generate(5, (s) => Icon(s < r.rating ? Icons.star : Icons.star_border, color: AppColors.gold, size: 18))),
-                  const SizedBox(height: 4),
-                  Text('"${r.comment}"', style: const TextStyle(color: AppColors.muted)),
-                  if (!r.approved) ...[
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton(
-                        onPressed: () => setState(() => r.approved = true),
-                        child: const Text('Approve'),
+                  for (var i = 0; i < list.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _Card(
+                        delayMs: i < 8 ? i * 70 : 0,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text('${list[i].teacherName} · ${list[i].subject}',
+                                      style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                ),
+                                switch (list[i].status) {
+                                  'approved' => const _Pill('Approved', Color(0xFF16A34A)),
+                                  'rejected' => const _Pill('Rejected', Color(0xFFDC2626)),
+                                  _ => const _Pill('Waiting', Color(0xFFF59E0B)),
+                                },
+                              ],
+                            ),
+                            Row(children: List.generate(5, (s) => Icon(s < list[i].rating ? Icons.star : Icons.star_border, color: AppColors.gold, size: 18))),
+                            const SizedBox(height: 4),
+                            if (list[i].text.isNotEmpty) Text('"${list[i].text}"', style: const TextStyle(color: AppColors.muted)),
+                            Text('By ${list[i].studentName} · ${TimetableService.labelFor(list[i].classId)} (not shown to the teacher)',
+                                style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Wrap(
+                                spacing: 8,
+                                children: [
+                                  if (list[i].status != 'rejected')
+                                    OutlinedButton(onPressed: () => _decide(list[i], false), child: Text(list[i].status == 'approved' ? 'Take down' : 'Reject')),
+                                  if (list[i].status != 'approved')
+                                    FilledButton(onPressed: () => _decide(list[i], true), child: const Text('Approve')),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
                 ],
-              ),
-            ),
-          );
-        }),
+              );
+            },
+          ),
       ],
     );
   }
+}
+
+/// Home stat: reviews waiting for the admin.
+class _ReviewsWaiting extends StatefulWidget {
+  const _ReviewsWaiting({required this.style});
+  final TextStyle style;
+
+  @override
+  State<_ReviewsWaiting> createState() => _ReviewsWaitingState();
+}
+
+class _ReviewsWaitingState extends State<_ReviewsWaiting> {
+  final _schoolId = AuthService.profile?.schoolId;
+  late final _stream = _schoolId == null ? null : TeacherReviewService.watchAll(_schoolId!);
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<TeacherReview>>(
+        stream: _stream,
+        builder: (context, snap) => CountUp(
+          value: (snap.data?.where((r) => r.status == 'pending').length ?? 0).toDouble(),
+          format: (v) => '${v.round()}',
+          style: widget.style,
+        ),
+      );
 }
 
 /// Second line on a student's card: age, blood group and parent's details.

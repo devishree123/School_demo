@@ -16,6 +16,7 @@ import '../services/marks_service.dart';
 import '../services/meeting_service.dart';
 import '../services/quiz_service.dart';
 import '../services/review_service.dart';
+import '../services/teacher_review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/bus_map.dart';
@@ -53,6 +54,7 @@ const _sections = <_Section>[
   _Section('My classes', Icons.groups_rounded),
   _Section('Bus trip', Icons.directions_bus_rounded),
   _Section('Online tests', Icons.quiz_outlined),
+  _Section('Feedback from students', Icons.reviews_outlined),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -146,6 +148,8 @@ class _TeacherHomeState extends State<TeacherHome> {
         return const _BusTripPage();
       case 13:
         return const _QuizzesPage();
+      case 14:
+        return const _FeedbackPage();
       default:
         return const _MessageParentsPage();
     }
@@ -3278,6 +3282,86 @@ class _NewQuizDialogState extends State<_NewQuizDialog> {
         actions: [
           TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Posting...' : 'Post test')),
+        ],
+      );
+}
+
+// ------------------------------------------------------------ FEEDBACK FROM STUDENTS
+
+/// Students' reviews of this teacher, shown only after the school admin approves them, and without names.
+class _FeedbackPage extends StatefulWidget {
+  const _FeedbackPage();
+
+  @override
+  State<_FeedbackPage> createState() => _FeedbackPageState();
+}
+
+class _FeedbackPageState extends State<_FeedbackPage> {
+  final _schoolId = AuthService.profile?.schoolId;
+  late final _stream = _schoolId == null ? null : TeacherReviewService.watchFeedback(_schoolId!);
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          const _Title('Feedback from students', sub: 'Approved by the school. Students stay anonymous.'),
+          if (_stream == null)
+            const Text('Your school is not set.', style: TextStyle(color: AppColors.muted))
+          else
+            StreamBuilder<List<TeacherFeedback>>(
+              stream: _stream,
+              builder: (context, snap) {
+                if (snap.hasError) return Text('Could not load: ${snap.error}', style: const TextStyle(color: Colors.red));
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                final list = snap.data!;
+                if (list.isEmpty) return const Text('No feedback yet.', style: TextStyle(color: AppColors.muted));
+                final avg = list.fold<int>(0, (a, f) => a + f.rating) / list.length;
+                return Column(
+                  children: [
+                    _Card(
+                      child: Row(
+                        children: [
+                          const Icon(Icons.star_rounded, color: AppColors.gold, size: 40),
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${avg.toStringAsFixed(1)} out of 5',
+                                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                              Text('From ${list.length} student review${list.length == 1 ? '' : 's'}', style: const TextStyle(color: AppColors.muted)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final f in list)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _Card(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  _stars(f.rating),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: Text(f.subject, style: const TextStyle(color: AppColors.muted))),
+                                  if (f.at != null) Text(shortDate(EventService.dateKey(f.at!)), style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                                ],
+                              ),
+                              if (f.text.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text('"${f.text}"'),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
         ],
       );
 }

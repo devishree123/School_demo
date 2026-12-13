@@ -63,6 +63,8 @@ const db = {
   [`schools/${S}/quizKeys/q2`]: { classId: C8, teacherUid: 't1', answers: [0] },
   [`schools/${S}/quizKeys/q3`]: { classId: C8, teacherUid: 't1', answers: [0, 0] },
   [`schools/${S}/quizSubmissions/q1_s1`]: { quizId: 'q1', classId: C8, studentUid: 's1', studentName: 'Asha', answers: [1] },
+  [`schools/${S}/teacherReviews/s1_t1`]: { teacherUid: 't1', teacherName: 'T1', subject: 'Maths', classId: C8, studentUid: 's1', studentName: 'Asha', rating: 4, text: 'Good', status: 'pending' },
+  [`schools/${S}/teacherFeedback/s1_t1`]: { reviewId: 's1_t1', teacherUid: 't1', subject: 'Maths', rating: 4, text: 'Good' },
   [`schools/${S}/quizSubmissions/q2_s1`]: { quizId: 'q2', classId: C8, studentUid: 's1', studentName: 'Asha', answers: [0] },
 };
 
@@ -279,6 +281,30 @@ t('teacher reads class submission', 't1', 'get', SUB('q1_s1'), 'ALLOW');
 t('teacher of other class cannot read submission', 't2', 'get', SUB('q1_s1'), 'DENY');
 t('parent reads child submission', 'p1', 'get', SUB('q1_s1'), 'ALLOW');
 t('teacher deletes own quiz key', 't1', 'delete', K('q1'), 'ALLOW');
+
+// Students' reviews of teachers
+const TR = `schools/${S}/teacherReviews/s1_t1`;
+const TF = `schools/${S}/teacherFeedback/s1_t1`;
+const rev = { teacherUid: 't1', teacherName: 'T1', subject: 'Maths', classId: C8, studentUid: 's1', studentName: 'Asha', rating: 5, text: 'Great', status: 'pending', createdAt: NOW };
+t('student reviews own class teacher', 's1', 'update', TR, 'ALLOW', rev);
+t('student cannot review a teacher not of their class', 's1', 'create', `schools/${S}/teacherReviews/s1_t2`, 'DENY', { ...rev, teacherUid: 't2' });
+t('student cannot approve own review', 's1', 'update', TR, 'DENY', { ...rev, status: 'approved' });
+t('student cannot review as another student', 's2', 'create', TR, 'DENY', rev);
+t('review rating must be 1 to 5', 's1', 'update', TR, 'DENY', { ...rev, rating: 9 });
+t('teacher cannot read raw student review', 't1', 'get', TR, 'DENY');
+t('other student cannot read review', 's2', 'get', TR, 'DENY');
+t('admin reads review', 'admin1', 'get', TR, 'ALLOW');
+t('admin approves review', 'admin1', 'update', TR, 'ALLOW', merged(TR, { status: 'approved', decidedAt: NOW }));
+t('admin cannot change review text', 'admin1', 'update', TR, 'DENY', merged(TR, { text: 'Changed', status: 'approved', decidedAt: NOW }));
+t('teacher cannot approve review', 't1', 'update', TR, 'DENY', merged(TR, { status: 'approved', decidedAt: NOW }));
+const fb = { reviewId: 's1_t1', teacherUid: 't1', subject: 'Maths', rating: 4, text: 'Good', approvedAt: NOW };
+t('admin publishes approved feedback', 'admin1', 'update', TF, 'ALLOW', fb, { [TR]: merged(TR, { status: 'approved' }) });
+t('feedback needs an approved review', 'admin1', 'update', TF, 'DENY', fb);
+t('feedback must match the review', 'admin1', 'update', TF, 'DENY', { ...fb, rating: 5 }, { [TR]: merged(TR, { status: 'approved' }) });
+t('feedback cannot carry the student name', 'admin1', 'update', TF, 'DENY', { ...fb, studentUid: 's1' }, { [TR]: merged(TR, { status: 'approved' }) });
+t('teacher reads own feedback', 't1', 'get', TF, 'ALLOW');
+t('other teacher cannot read feedback', 't2', 'get', TF, 'DENY');
+t('student cannot write feedback', 's1', 'update', TF, 'DENY', fb, { [TR]: merged(TR, { status: 'approved' }) });
 t('student cannot read the conversation', 's1', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
 
 // ---------------------------------------------------------------- run
