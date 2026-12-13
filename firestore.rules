@@ -73,7 +73,8 @@ service cloud.firestore {
     // The classes a teacher teaches (users/{uid}.classes) or is in charge of (users/{uid}.classTeacherOf).
     function teachesClass(classId) {
       return signedIn() && myProfile().role == 'teacher' && classId != '' &&
-        (classId in myProfile().get('classes', []) || myProfile().get('classTeacherOf', '') == classId);
+        (classId in myProfile().get('classes', []) || myProfile().get('classTeacherOf', '') == classId ||
+         classId in myProfile().get('classTeacherOfAll', []));
     }
 
     // A teacher may read the profile of a student in a class they teach.
@@ -665,7 +666,7 @@ service cloud.firestore {
       function teachesInClass(teacherUid, classId) {
         let t = get(/databases/$(database)/documents/users/$(teacherUid)).data;
         return t.role == 'teacher' && t.schoolId == schoolId &&
-          (classId in t.get('classes', []) || t.get('classTeacherOf', '') == classId);
+          (classId in t.get('classes', []) || t.get('classTeacherOf', '') == classId || classId in t.get('classTeacherOfAll', []));
       }
 
       function studentReviewOk(reviewId, d) {

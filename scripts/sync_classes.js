@@ -84,17 +84,18 @@ async function main() {
   console.log('');
   for (const [uid, t] of teachers) {
     const teaching = [];
-    let inChargeOf = '';
+    const inCharge = [];
     for (const [cid, c] of classDocs) {
       for (const s of c.subjects || []) if (s.teacherUid === uid) teaching.push({ classId: cid, subject: String(s.subject) });
-      if (!inChargeOf && c.classTeacherUid === uid) inChargeOf = cid;
+      if (c.classTeacherUid === uid) inCharge.push(cid);
     }
-    const classes = [...new Set([...teaching.map((x) => x.classId), ...(inChargeOf ? [inChargeOf] : [])])].sort();
+    inCharge.sort();
+    const classes = [...new Set([...teaching.map((x) => x.classId), ...inCharge])].sort();
     const subjects = [...new Set(teaching.map((x) => x.subject))].sort();
-    const data = { classes, subjects, subject: subjects[0] || '', classTeacherOf: inChargeOf, teaching };
+    const data = { classes, subjects, subject: subjects[0] || '', classTeacherOf: inCharge[0] || '', classTeacherOfAll: inCharge, teaching };
     const changed = Object.keys(data).some((k) => !same(data[k], t[k]));
     console.log(`${!classes.length ? 'NO CLASS ' : changed ? 'UPDATE   ' : 'ok       '}  ${t.name}: ` +
-      `${subjects.join(', ') || '(no subject)'} | ${classes.join(', ') || '(no class)'} | in-charge: ${inChargeOf || '-'}`);
+      `${subjects.join(', ') || '(no subject)'} | ${classes.join(', ') || '(no class)'} | in-charge: ${inCharge.join(', ') || '-'}`);
     if (writer && changed) {
       writer.set(db.collection('users').doc(uid), data, { merge: true });
       writer.set(members.doc(uid), data, { merge: true });

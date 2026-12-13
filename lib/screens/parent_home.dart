@@ -23,6 +23,7 @@ import '../services/progress_service.dart';
 import '../services/quiz_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
+import '../services/weather_service.dart';
 import '../theme.dart';
 import '../widgets/bus_map.dart';
 import '../widgets/chat_view.dart';
@@ -2688,19 +2689,7 @@ List<Widget> _homeExtras() {
     const SizedBox(height: 20),
     const Row(
       children: [
-        Expanded(
-          child: _Card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.wb_sunny_rounded, color: Color(0xFFF59E0B), size: 28),
-                SizedBox(height: 8),
-                Text('31°C', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                Text('Sunny (sample)', style: TextStyle(color: AppColors.muted)),
-              ],
-            ),
-          ),
-        ),
+        Expanded(child: _HomeWeather()),
         SizedBox(width: 12),
         Expanded(child: _HomeBus()),
       ],
@@ -2917,6 +2906,67 @@ class _ChildTestsAndFocusState extends State<_ChildTestsAndFocus> {
                 },
               ),
             ],
+          );
+        },
+      );
+}
+
+/// Home weather card: the current weather in the school's city (Open-Meteo).
+class _HomeWeather extends StatefulWidget {
+  const _HomeWeather();
+
+  @override
+  State<_HomeWeather> createState() => _HomeWeatherState();
+}
+
+class _HomeWeatherState extends State<_HomeWeather> {
+  late final Future<Weather?> _weather = _load();
+
+  static Future<Weather?> _load() async {
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId == null) return null;
+    return WeatherService.current(await WeatherService.schoolCity(schoolId));
+  }
+
+  static IconData _icon(Weather w) => switch (w.code) {
+        0 => w.isDay ? Icons.wb_sunny_rounded : Icons.nightlight_round,
+        1 || 2 || 3 => Icons.cloud_rounded,
+        45 || 48 => Icons.foggy,
+        >= 95 => Icons.thunderstorm_rounded,
+        >= 71 && <= 86 && != 80 && != 81 && != 82 => Icons.ac_unit_rounded,
+        _ => Icons.water_drop_rounded,
+      };
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Weather?>(
+        future: _weather,
+        builder: (context, snap) {
+          final w = snap.data;
+          final loading = snap.connectionState != ConnectionState.done;
+          return _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(w == null ? Icons.wb_cloudy_outlined : _icon(w), color: const Color(0xFFF59E0B), size: 28),
+                const SizedBox(height: 8),
+                Text(
+                  w == null ? (loading ? '...' : '--') : '${w.tempC.round()}°C',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy),
+                ),
+                Text(
+                  w != null
+                      ? '${w.text} · ${w.city}'
+                      : loading
+                          ? 'Loading weather'
+                          : snap.hasError
+                              ? 'Weather not available'
+                              : 'School city not set',
+                  style: const TextStyle(color: AppColors.muted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           );
         },
       );

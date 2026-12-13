@@ -16,7 +16,8 @@ import 'timetable_service.dart';
 ///     classes        - every class they teach or are in charge of (Firestore rules use this)
 ///     subjects       - every subject they teach
 ///     subject        - their first subject (kept for older screens)
-///     classTeacherOf - the class they are in charge of, or ''
+///     classTeacherOf    - the first class they are in charge of, or ''
+///     classTeacherOfAll - every class they are in charge of (a teacher can have more than one)
 ///     teaching       - [{classId, subject}]
 /// Only the school admin (or the owner) can run these; the rules check it.
 class ClassSetupService {
@@ -64,15 +65,9 @@ class ClassSetupService {
   }
 
   /// Makes [teacherUid] the in-charge of [classId], or clears it when [teacherUid] is empty.
-  /// A teacher is in charge of at most one class, so any other class they had loses its in-charge.
+  /// A teacher may be the in-charge of more than one class; each class has one in-charge.
   static Future<void> setClassTeacher(String schoolId, String classId, String teacherUid) async {
     final batch = _db.batch();
-    if (teacherUid.isNotEmpty) {
-      final others = await _classes(schoolId).where('classTeacherUid', isEqualTo: teacherUid).get();
-      for (final o in others.docs) {
-        if (o.id != classId) batch.update(o.reference, {'classTeacherUid': '', 'classTeacherName': ''});
-      }
-    }
     batch.set(
       _classes(schoolId).doc(classId),
       {
@@ -146,21 +141,23 @@ class ClassSetupService {
     final unassigned = <String>[];
     for (final t in teachers.entries) {
       final teaching = <Map<String, String>>[];
-      String inChargeOf = '';
+      final inCharge = <String>[];
       for (final c in classDocs.entries) {
         for (final s in _subjectsOf(c.value)) {
           if (s['teacherUid'] == t.key) teaching.add({'classId': c.key, 'subject': '${s['subject']}'});
         }
-        if (inChargeOf.isEmpty && c.value['classTeacherUid'] == t.key) inChargeOf = c.key;
+        if (c.value['classTeacherUid'] == t.key) inCharge.add(c.key);
       }
-      final classes = {for (final x in teaching) x['classId']!, if (inChargeOf.isNotEmpty) inChargeOf}.toList()..sort();
+      inCharge.sort();
+      final classes = {for (final x in teaching) x['classId']!, ...inCharge}.toList()..sort();
       final subjects = {for (final x in teaching) x['subject']!}.toList()..sort();
       if (classes.isEmpty) unassigned.add('${t.value['name'] ?? t.key}');
       final data = <String, dynamic>{
         'classes': classes,
         'subjects': subjects,
         'subject': subjects.isEmpty ? '' : subjects.first,
-        'classTeacherOf': inChargeOf,
+        'classTeacherOf': inCharge.isEmpty ? '' : inCharge.first,
+        'classTeacherOfAll': inCharge,
         'teaching': teaching,
       };
       batch.set(_db.collection('users').doc(t.key), data, SetOptions(merge: true));

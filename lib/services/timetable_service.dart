@@ -83,15 +83,19 @@ class TimetableService {
     }, SetOptions(merge: true));
   }
 
-  /// The signed-in teacher's classes, subject and the class they are in charge of (from users/{uid}).
-  static Future<({List<String> classes, String subject, String inChargeOf})> teacherInfo() async {
+  /// The signed-in teacher's classes, subject and the classes they are in charge of (from users/{uid}).
+  static Future<TeacherInfo> teacherInfo() async {
     final uid = AuthService.profile?.uid;
-    if (uid == null) return (classes: <String>[], subject: '', inChargeOf: '');
+    if (uid == null) return (classes: <String>[], subject: '', inChargeOf: '', inCharge: <String>[]);
     final d = (await AuthService.db.collection('users').doc(uid).get()).data() ?? {};
+    final first = '${d['classTeacherOf'] ?? ''}';
+    final all = [for (final c in (d['classTeacherOfAll'] as List<dynamic>? ?? const [])) '$c'];
+    final inCharge = all.isNotEmpty ? all : [if (first.isNotEmpty) first];
     return (
       classes: [for (final c in (d['classes'] as List<dynamic>? ?? const [])) '$c'],
       subject: '${d['subject'] ?? ''}',
-      inChargeOf: '${d['classTeacherOf'] ?? ''}',
+      inChargeOf: inCharge.isEmpty ? '' : inCharge.first,
+      inCharge: inCharge,
     );
   }
 
@@ -152,6 +156,10 @@ class TimetableService {
     return null;
   }
 }
+
+/// A teacher's classes and subject. [inCharge] lists every class they are the class teacher of
+/// (a teacher can be class teacher of more than one); [inChargeOf] is the first of them, or ''.
+typedef TeacherInfo = ({List<String> classes, String subject, String inChargeOf, List<String> inCharge});
 
 class ClassInfo {
   ClassInfo({required this.classTeacherUid, required this.classTeacherName, required this.subjects});

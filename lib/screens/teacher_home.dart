@@ -451,6 +451,7 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
   bool _loading = true;
   String? _error;
   String _classId = '';
+  List<String> _inCharge = const [];
   List<ClassStudent> _students = [];
   DateTime _day = DateTime.now();
   Map<String, bool> _present = {};
@@ -467,13 +468,12 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
   Future<void> _start() async {
     try {
       final t = await TimetableService.teacherInfo();
-      if (t.inChargeOf.isEmpty) {
+      if (t.inCharge.isEmpty) {
         if (mounted) setState(() => _loading = false);
         return;
       }
-      _classId = t.inChargeOf;
-      _students = await AttendanceService.students(_schoolId, _classId);
-      await _loadDay();
+      _inCharge = t.inCharge;
+      await _openClass(t.inCharge.first);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -482,6 +482,28 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
         });
       }
     }
+  }
+
+  /// Switches to another class this teacher is in charge of.
+  Future<void> _openClass(String classId) async {
+    if (_dirty && classId != _classId) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Leave without saving?'),
+          content: Text('Attendance for ${TimetableService.labelFor(_classId)} is not saved yet.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Stay')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Leave')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() => _loading = true);
+    _classId = classId;
+    _students = await AttendanceService.students(_schoolId, classId);
+    await _loadDay();
   }
 
   /// Children on approved leave on [_day] (from leave requests).
@@ -569,6 +591,17 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
       padding: _pad,
       children: [
         _Title('Class attendance', sub: '${TimetableService.labelFor(_classId)} · you are the class in-charge'),
+        if (_inCharge.length > 1) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final c in _inCharge)
+                ChoiceChip(label: Text(TimetableService.labelFor(c)), selected: c == _classId, onSelected: (_) => _openClass(c)),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -1288,7 +1321,7 @@ class _TimetablePageState extends State<_TimetablePage> {
   String get _schoolId => AuthService.profile!.schoolId!;
   String get _myUid => AuthService.profile?.uid ?? '';
   List<String> _classes = [];
-  String _inChargeOf = '';
+  Set<String> _inCharge = const {};
   String? _classId;
   ClassInfo? _info;
   String _day = TimetableService.today();
@@ -1300,10 +1333,12 @@ class _TimetablePageState extends State<_TimetablePage> {
     TimetableService.teacherInfo().then((t) {
       if (!mounted) return;
       final classes = [...t.classes];
-      if (t.inChargeOf.isNotEmpty && !classes.contains(t.inChargeOf)) classes.insert(0, t.inChargeOf);
+      for (final c in t.inCharge.reversed) {
+        if (!classes.contains(c)) classes.insert(0, c);
+      }
       setState(() {
         _classes = classes;
-        _inChargeOf = t.inChargeOf;
+        _inCharge = t.inCharge.toSet();
         _loading = false;
       });
       final first = t.inChargeOf.isNotEmpty ? t.inChargeOf : (classes.isEmpty ? null : classes.first);
@@ -1495,8 +1530,8 @@ class _TimetablePageState extends State<_TimetablePage> {
             children: [
               for (final c in _classes)
                 ChoiceChip(
-                  avatar: c == _inChargeOf ? const Icon(Icons.verified_user_rounded, size: 18) : null,
-                  label: Text(c == _inChargeOf ? '${TimetableService.labelFor(c)} · in-charge' : TimetableService.labelFor(c)),
+                  avatar: _inCharge.contains(c) ? const Icon(Icons.verified_user_rounded, size: 18) : null,
+                  label: Text(_inCharge.contains(c) ? '${TimetableService.labelFor(c)} · in-charge' : TimetableService.labelFor(c)),
                   selected: c == classId,
                   onSelected: (_) => _open(c),
                 ),
@@ -1654,7 +1689,8 @@ class _LeaveRequestsPage extends StatefulWidget {
 
 class _LeaveRequestsPageState extends State<_LeaveRequestsPage> {
   String get _schoolId => AuthService.profile!.schoolId!;
-  late final Future<String> _classId = TimetableService.teacherInfo().then((t) => t.inChargeOf);
+  late final Future<List<String>> _inCharge = TimetableService.teacherInfo().then((t) => t.inCharge);
+  String? _picked;
   Stream<List<LeaveRequest>>? _requests;
 
   Future<void> _decide(LeaveRequest r, bool approve) async {
@@ -1694,15 +1730,34 @@ class _LeaveRequestsPageState extends State<_LeaveRequestsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<String>(
-      future: _classId,
+    return FutureBuilder<List<String>>(
+      future: _inCharge,
       builder: (context, c) {
-        final classId = c.data ?? '';
+        final mine = c.data ?? const <String>[];
+        final classId = _picked ?? (mine.isEmpty ? '' : mine.first);
         if (classId.isNotEmpty) _requests ??= LeaveService.watchForClass(_schoolId, classId);
         return ListView(
           padding: _pad,
           children: [
             _Title('Leave requests', sub: classId.isEmpty ? 'For your class' : 'For ${TimetableService.labelFor(classId)}'),
+            if (mine.length > 1) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final x in mine)
+                    ChoiceChip(
+                      label: Text(TimetableService.labelFor(x)),
+                      selected: x == classId,
+                      onSelected: (_) => setState(() {
+                        _picked = x;
+                        _requests = LeaveService.watchForClass(_schoolId, x);
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             if (c.hasError) _Card(child: Text('Could not load: ${AuthService.friendly(c.error!)}')),
             if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
             if (c.connectionState == ConnectionState.done && !c.hasError && classId.isEmpty)
@@ -2031,8 +2086,9 @@ class _StudentReviewsPageState extends State<_StudentReviewsPage> {
     for (final t in (d['teaching'] as List<dynamic>? ?? const [])) {
       if (t is Map) (subjects['${t['classId']}'] ??= []).add('${t['subject']}');
     }
-    final inCharge = '${d['classTeacherOf'] ?? ''}';
-    if (inCharge.isNotEmpty) subjects.putIfAbsent(inCharge, () => []);
+    for (final c in (await TimetableService.teacherInfo()).inCharge) {
+      subjects.putIfAbsent(c, () => []);
+    }
     final result = <_Reviewable>[];
     for (final classId in subjects.keys.toList()..sort()) {
       for (final s in await AttendanceService.students(_schoolId, classId)) {
@@ -2434,7 +2490,7 @@ class _TeacherHeader extends StatelessWidget {
     final h = DateTime.now().hour;
     final greeting = h < 12 ? 'Good morning,' : (h < 17 ? 'Good afternoon,' : 'Good evening,');
     final name = (AuthService.profile?.name ?? '').trim();
-    return FutureBuilder<({List<String> classes, String subject, String inChargeOf})>(
+    return FutureBuilder<TeacherInfo>(
       future: TimetableService.teacherInfo(),
       builder: (context, snap) {
         final t = snap.data;
@@ -2442,7 +2498,7 @@ class _TeacherHeader extends StatelessWidget {
             ? ''
             : [
                 if (t.subject.isNotEmpty) t.subject,
-                if (t.inChargeOf.isNotEmpty) 'Class in-charge · ${TimetableService.labelFor(t.inChargeOf)}',
+                if (t.inCharge.isNotEmpty) 'Class in-charge · ${t.inCharge.map(TimetableService.labelFor).join(', ')}',
                 if (t.classes.isNotEmpty) 'Teaches ${t.classes.map(TimetableService.labelFor).join(', ')}',
               ].join('  ·  ');
         return Row(
@@ -2508,12 +2564,18 @@ class _TodayAttendance extends StatelessWidget {
     final schoolId = AuthService.profile?.schoolId;
     if (schoolId == null) return '—';
     final t = await TimetableService.teacherInfo();
-    if (t.inChargeOf.isEmpty) return '—';
-    final students = await AttendanceService.students(schoolId, t.inChargeOf);
-    final saved = await AttendanceService.load(schoolId, t.inChargeOf, DateTime.now());
-    if (saved == null) return 'Not taken';
-    final present = students.where((s) => saved[s.uid] != false).length;
-    return '$present/${students.length}';
+    if (t.inCharge.isEmpty) return '—';
+    var present = 0, total = 0, taken = 0;
+    for (final c in t.inCharge) {
+      final students = await AttendanceService.students(schoolId, c);
+      final saved = await AttendanceService.load(schoolId, c, DateTime.now());
+      total += students.length;
+      if (saved == null) continue;
+      taken++;
+      present += students.where((s) => saved[s.uid] != false).length;
+    }
+    if (taken == 0) return 'Not taken';
+    return '$present/$total';
   }
 
   @override
@@ -2668,7 +2730,7 @@ class _ClassListPageState extends State<_ClassListPage> {
           if (snap.hasError) return Padding(padding: _pad, child: Text('Could not load: ${snap.error}'));
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final info = snap.data!;
-          final classes = {...info.classes, if (info.inChargeOf.isNotEmpty) info.inChargeOf}.toList()..sort();
+          final classes = {...info.classes, ...info.inCharge}.toList()..sort();
           if (_classId == null && classes.isNotEmpty) {
             _classId = info.inChargeOf.isNotEmpty ? info.inChargeOf : classes.first;
             _students = AttendanceService.students(_schoolId, _classId!);
@@ -2686,7 +2748,7 @@ class _ClassListPageState extends State<_ClassListPage> {
                   children: [
                     for (final c in classes)
                       ChoiceChip(
-                        label: Text('${TimetableService.labelFor(c)}${c == info.inChargeOf ? ' (in-charge)' : ''}'),
+                        label: Text('${TimetableService.labelFor(c)}${info.inCharge.contains(c) ? ' (in-charge)' : ''}'),
                         selected: c == _classId,
                         onSelected: (_) => _pick(c),
                       ),
@@ -2725,7 +2787,7 @@ class _ClassListPageState extends State<_ClassListPage> {
                                   style: const TextStyle(color: AppColors.muted),
                                 ),
                                 trailing: const Icon(Icons.chevron_right_rounded),
-                                onTap: () => _showStudent(context, st, _classId == info.inChargeOf),
+                                onTap: () => _showStudent(context, st, info.inCharge.contains(_classId)),
                               ),
                             ),
                           ),

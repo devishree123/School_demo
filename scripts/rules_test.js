@@ -25,6 +25,7 @@ const db = {
   'users/admin1': { role: 'schoolAdmin', schoolId: S },
   'users/admin2': { role: 'schoolAdmin', schoolId: 'sch2' },
   'users/t1': { role: 'teacher', schoolId: S, classes: [C8], classTeacherOf: C8 },
+  'users/t3': { role: 'teacher', schoolId: S, classes: [], classTeacherOf: C8, classTeacherOfAll: [C8, C9] },
   'users/t2': { role: 'teacher', schoolId: S, classes: [C9], classTeacherOf: C9 },
   'users/p1': { role: 'parent', schoolId: S, childUids: ['s1'], classIds: [C8] },
   'users/p2': { role: 'parent', schoolId: S, childUids: ['s2'], classIds: [C9] },
@@ -391,6 +392,12 @@ t('parent reads key after child sent it (results open)', 'p1', 'get', K('q1'), '
 t('parent cannot read key when results closed', 'p1', 'get', K('q2'), 'DENY');
 t('parent cannot read key before child sends it', 'p1', 'get', K('q3'), 'DENY');
 t('parent of other class cannot read key', 'p2', 'get', K('q1'), 'DENY');
+
+// A teacher who is class teacher of two classes
+t('class teacher of two classes reads second class homework', 't3', 'get', `schools/${S}/homework/hw1`, 'ALLOW');
+t('class teacher of two classes posts homework to second class', 't3', 'create', `schools/${S}/homework/hw2`, 'ALLOW', { ...hw, classId: C9, teacherUid: 't3' });
+t('class teacher of two classes reads second class student', 't3', 'get', 'users/s2', 'ALLOW');
+t('class teacher of two classes cannot post to a third class', 't3', 'create', `schools/${S}/homework/hw2`, 'DENY', { ...hw, classId: 'class-7-A', teacherUid: 't3' });
 
 // ---------------------------------------------------------------- run
 function token() {
