@@ -281,7 +281,9 @@ class StudentMarksTab extends StatelessWidget {
 /// The student's class id ("class-8-B"), from their class and section; null if not set.
 String? _myClassId() {
   final p = AuthService.profile;
-  if (p == null || p.schoolId == null || (p.className ?? '').trim().isEmpty || (p.section ?? '').trim().isEmpty) return null;
+  if (p == null || p.schoolId == null) return null;
+  if ((p.classId ?? '').isNotEmpty) return p.classId;
+  if ((p.className ?? '').trim().isEmpty || (p.section ?? '').trim().isEmpty) return null;
   return TimetableService.classIdFor(p.className!, p.section!);
 }
 

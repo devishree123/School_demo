@@ -34,6 +34,8 @@ const db = {
   [`schools/${S}/classes/${C8}`]: { classTeacherUid: 't1', studentUids: ['s1'] },
   [`schools/${S}/classes/${C9}`]: { classTeacherUid: 't2', studentUids: ['s2'] },
   [`schools/${S}/members/s1`]: { role: 'student', name: 'Asha' },
+  [`schools/${S}/timetables/${C8}`]: { days: {} },
+  [`schools/${S}/timetables/${C9}`]: { days: {} },
   [`schools/${S}/homework/hw1`]: { classId: C8, subject: 'Maths', task: 'Ex 1', dueDate: '', dueText: '', teacherUid: 't1', teacherName: 'T1' },
   [`schools/${S}/assessments/a1`]: { classId: C8, subject: 'Maths', name: 'UT1', term: 'Term 1', maxMarks: 100, published: true, teacherUid: 't1' },
   [`schools/${S}/assessments/a2`]: { classId: C8, subject: 'Maths', name: 'UT2', term: 'Term 1', maxMarks: 100, published: false, teacherUid: 't1' },
@@ -198,6 +200,31 @@ t('parent reads own alert', 'p1', 'get', `schools/${S}/notifications/n1`, 'ALLOW
 t('others cannot read the alert', 'p2', 'get', `schools/${S}/notifications/n1`, 'DENY');
 t('parent reads class alert', 'p1', 'get', `schools/${S}/notifications/n2`, 'ALLOW');
 t('other class parent cannot read class alert', 'p2', 'get', `schools/${S}/notifications/n2`, 'DENY');
+
+// Students (signed in as themselves)
+t('student reads own profile', 's1', 'get', 'users/s1', 'ALLOW');
+t('student cannot read another student', 's1', 'get', 'users/s2', 'DENY');
+t('student cannot change own class', 's1', 'update', 'users/s1', 'DENY', merged('users/s1', { classId: C9 }));
+t('student cannot read another member record', 's1', 'get', `schools/${S}/members/s2`, 'DENY');
+t('student reads own school', 's1', 'get', `schools/${S}`, 'ALLOW');
+t('student reads own class', 's1', 'get', `schools/${S}/classes/${C8}`, 'ALLOW');
+t('student cannot read other class', 's1', 'get', `schools/${S}/classes/${C9}`, 'DENY');
+t('student reads own timetable', 's1', 'get', `schools/${S}/timetables/${C8}`, 'ALLOW');
+t('student cannot read other timetable', 's1', 'get', `schools/${S}/timetables/${C9}`, 'DENY');
+t('student reads own class homework', 's1', 'get', `schools/${S}/homework/hw1`, 'ALLOW');
+t('student of other class cannot read homework', 's2', 'get', `schools/${S}/homework/hw1`, 'DENY');
+t('student cannot post homework', 's1', 'create', `schools/${S}/homework/hw2`, 'DENY', { ...hw, teacherUid: 's1' });
+t('student ticks own homework', 's1', 'create', `schools/${S}/homeworkStatus/hw1_s1`, 'ALLOW', { ...st, by: 's1' });
+t('student reads own published mark', 's1', 'get', `schools/${S}/marks/a1_s1`, 'ALLOW');
+t('student cannot read unpublished mark', 's1', 'get', `schools/${S}/marks/a2_s1`, 'DENY');
+t('student cannot change own mark', 's1', 'update', `schools/${S}/marks/a1_s1`, 'DENY', { ...mk, marks: 100 });
+t('student reads own attendance month', 's1', 'get', `schools/${S}/studentAttendance/s1_2026-12`, 'ALLOW');
+t('student cannot read another attendance month', 's2', 'get', `schools/${S}/studentAttendance/s1_2026-12`, 'DENY');
+t('student cannot mark attendance', 's1', 'create', `schools/${S}/attendance/${C8}_2026-12-13`, 'DENY', { classId: C8, date: '2026-12-13', present: { s1: true } });
+t('student sees whole-school event', 's1', 'get', `schools/${S}/events/e2`, 'ALLOW');
+t('student cannot see other class exam', 's1', 'get', `schools/${S}/events/e1`, 'DENY');
+t('student sees own bus', 's1', 'get', `schools/${S}/buses/b1`, 'ALLOW');
+t('student cannot read the conversation', 's1', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
 
 // ---------------------------------------------------------------- run
 function token() {

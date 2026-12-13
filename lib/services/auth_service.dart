@@ -30,6 +30,7 @@ class Profile {
     this.schoolId,
     this.className,
     this.section,
+    this.classId,
   });
 
   final String uid;
@@ -40,6 +41,9 @@ class Profile {
   final String? className;
   final String? section;
 
+  /// The student's class id ("class-8-B"), set by the school's parent/class link.
+  final String? classId;
+
   factory Profile.fromMap(String uid, Map<String, dynamic> d) => Profile(
         uid: uid,
         role: (d['role'] ?? '') as String,
@@ -48,6 +52,7 @@ class Profile {
         schoolId: d['schoolId'] as String?,
         className: d['className'] as String?,
         section: d['section'] as String?,
+        classId: d['classId'] as String?,
       );
 }
 
@@ -84,15 +89,37 @@ class AuthService {
 
   static String _slug(String s) => s.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
 
-  /// Students sign in with full name + roll number + school code. Behind the scenes
-  /// that becomes an internal email and password, so no real email is needed.
-  static String studentEmail(String name, String roll) => '${_slug(name)}.${_slug(roll)}$_idDomain';
+  /// Students sign in with full name + roll number + school code + PIN. Behind the scenes that becomes an
+  /// internal email ("ravi.12.abc639@students.schoolplatform.app") and password, so no real email is needed.
+  /// The school code keeps two schools' students with the same name and roll number apart.
+  static String studentEmail(String name, String roll, String schoolCode) =>
+      '${_slug(name)}.${_slug(roll)}.${_slug(schoolCode)}$_idDomain';
+
+  /// The login used before school codes were added (kept so an old login still works until it is moved).
+  static String _oldStudentEmail(String name, String roll) => '${_slug(name)}.${_slug(roll)}$_idDomain';
 
   /// The student's secret PIN (4 or more digits) becomes the internal password.
   static String studentPassword(String pin) => 'pin-${pin.trim()}';
 
-  static Future<void> signInStudent(String name, String roll, String pin) =>
-      _auth.signInWithEmailAndPassword(email: studentEmail(name, roll), password: studentPassword(pin));
+  static Future<void> signInStudent(String name, String roll, String schoolCode, String pin) async {
+    try {
+      await _auth.signInWithEmailAndPassword(email: studentEmail(name, roll, schoolCode), password: studentPassword(pin));
+    } on FirebaseAuthException catch (e) {
+      if (e.code != 'user-not-found' && e.code != 'invalid-credential' && e.code != 'wrong-password') rethrow;
+      // An older login without the school code: allowed only if the code really is that student's school.
+      final cred = await _auth.signInWithEmailAndPassword(email: _oldStudentEmail(name, roll), password: studentPassword(pin));
+      final me = (await db.collection('users').doc(cred.user!.uid).get()).data();
+      final school = me?['schoolId'] == null ? null : (await db.collection('schools').doc('${me!['schoolId']}').get()).data();
+      if (_slug('${school?['code'] ?? ''}') != _slug(schoolCode)) {
+        await _auth.signOut();
+        rethrow;
+      }
+    }
+  }
+
+  /// The school's code (e.g. "ABC639"), which students type when signing in.
+  static Future<String> schoolCode(String schoolId) async =>
+      '${(await db.collection('schools').doc(schoolId).get()).data()?['code'] ?? ''}';
 
   static bool isLoginId(String email) => email.endsWith(_idDomain);
   static String shownId(String email) => isLoginId(email) ? email.replaceAll(_idDomain, '') : email;

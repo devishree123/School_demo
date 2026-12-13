@@ -552,6 +552,8 @@ class _PeoplePage extends StatefulWidget {
 }
 
 class _PeoplePageState extends State<_PeoplePage> {
+  /// The school's code: students type it when they sign in.
+  late final Future<String> _schoolCode = AuthService.schoolCode(AuthService.profile!.schoolId!);
   String get _schoolId => AuthService.profile!.schoolId!;
 
   /// The folder that is open (student, teacher or parent); null shows the three folders.
@@ -589,7 +591,7 @@ class _PeoplePageState extends State<_PeoplePage> {
     final lines = <String>[];
     for (final s in samples) {
       try {
-        final email = AuthService.studentEmail(s[0], s[1]);
+        final email = AuthService.studentEmail(s[0], s[1], await _schoolCode);
         final uid = await AuthService.createLogin(email, AuthService.studentPassword(s[2]));
         final data = <String, dynamic>{
           'role': Roles.student,
@@ -649,13 +651,14 @@ class _PeoplePageState extends State<_PeoplePage> {
     } catch (e) {
       lines.add('\nCould not update parent links and class lists: ${AuthService.friendly(e)}');
     }
+    final code = await _schoolCode;
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Sample students and parents'),
         content: SelectableText(
-            'Students sign in on Student login with Full name, Roll number and PIN.\n'
+            'Students sign in on Student login with Full name, Roll number, School code $code and PIN.\n'
             'Parents sign in on Parent login with their email and password.\n\n${lines.join('\n')}'),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
       ),
@@ -664,6 +667,8 @@ class _PeoplePageState extends State<_PeoplePage> {
 
   /// Edit a person's details. A student's name and roll number are part of their login, so they stay fixed.
   Future<void> _edit(Map<String, dynamic> m) async {
+    final code = await _schoolCode;
+    if (!mounted) return;
     final isStudent = m['role'] == Roles.student;
     final hasLogin = m['hasLogin'] == true;
     final name = TextEditingController(text: '${m['name'] ?? ''}');
@@ -694,7 +699,7 @@ class _PeoplePageState extends State<_PeoplePage> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(color: _pink, borderRadius: BorderRadius.circular(12)),
                     child: SelectableText(
-                      'Student login\nFull name: ${m['name']}\nRoll number: ${m['rollNo'] ?? ''}\nPIN: set by you when added (kept secret)',
+                      'Student login\nFull name: ${m['name']}\nRoll number: ${m['rollNo'] ?? ''}\nSchool code: $code\nPIN: set by you when added (kept secret)',
                       style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w600, height: 1.5),
                     ),
                   ),
@@ -831,7 +836,7 @@ class _PeoplePageState extends State<_PeoplePage> {
                         error = null;
                       });
                       try {
-                        final loginEmail = AuthService.studentEmail('${m['name']}', roll.text);
+                        final loginEmail = AuthService.studentEmail('${m['name']}', roll.text, await _schoolCode);
                         final uid = await AuthService.createLogin(loginEmail, AuthService.studentPassword(pin.text));
                         final data = <String, dynamic>{
                           'role': Roles.student,
@@ -962,7 +967,7 @@ class _PeoplePageState extends State<_PeoplePage> {
               String loginEmail = email.text.trim();
               String loginPassword = password.text;
               if (isStudent) {
-                loginEmail = AuthService.studentEmail(name.text, roll.text);
+                loginEmail = AuthService.studentEmail(name.text, roll.text, await _schoolCode);
                 loginPassword = AuthService.studentPassword(pin.text);
               }
               final uid = await AuthService.createLogin(loginEmail, loginPassword);
@@ -982,11 +987,12 @@ class _PeoplePageState extends State<_PeoplePage> {
               batch.set(AuthService.members(_schoolId).doc(uid),{...data, 'createdAt': FieldValue.serverTimestamp()});
               await batch.commit();
               await _syncPeople();
+              final code = await _schoolCode;
               if (ctx.mounted) Navigator.pop(ctx);
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                   content: Text(isStudent
-                      ? '${name.text.trim()} added. They sign in with Full name "${name.text.trim()}", Roll number "${roll.text.trim()}" and the PIN you set.'
+                      ? '${name.text.trim()} added. They sign in with Full name "${name.text.trim()}", Roll number "${roll.text.trim()}", School code "$code" and the PIN you set.'
                       : '${Roles.label(role)} added. Give $loginEmail the temporary password to sign in.'),
                   duration: const Duration(seconds: 12),
                 ));

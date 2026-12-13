@@ -24,11 +24,16 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _name.dispose();
+    _roll.dispose();
+    _code.dispose();
+    _pin.dispose();
     super.dispose();
   }
 
   final _name = TextEditingController();
   final _roll = TextEditingController();
+  final _code = TextEditingController();
   final _pin = TextEditingController();
 
   bool get _byRoll => widget.role == Roles.student;
@@ -37,9 +42,10 @@ class _LoginScreenState extends State<LoginScreen> {
     if (_byRoll) {
       if (_name.text.trim().isEmpty ||
           _roll.text.trim().isEmpty ||
+          _code.text.trim().isEmpty ||
           _pin.text.trim().isEmpty) {
         setState(
-          () => _error = 'Enter your full name, roll number and PIN.',
+          () => _error = 'Enter your full name, roll number, school code and PIN.',
         );
         return;
       }
@@ -54,7 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       if (_byRoll) {
-        await AuthService.signInStudent(_name.text, _roll.text, _pin.text);
+        await AuthService.signInStudent(_name.text, _roll.text, _code.text, _pin.text);
       } else {
         await AuthService.signIn(_email.text, _password.text);
       }
@@ -187,6 +193,16 @@ class _LoginScreenState extends State<LoginScreen> {
                                 decoration: const InputDecoration(
                                   labelText: 'Roll number',
                                   prefixIcon: Icon(Icons.numbers),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _code,
+                                textCapitalization: TextCapitalization.characters,
+                                decoration: const InputDecoration(
+                                  labelText: 'School code',
+                                  hintText: 'Given by your school, e.g. ABC639',
+                                  prefixIcon: Icon(Icons.school_outlined),
                                 ),
                               ),
                               const SizedBox(height: 12),
