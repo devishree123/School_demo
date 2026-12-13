@@ -5,6 +5,7 @@ import '../data/mock_data.dart';
 import '../services/auth_service.dart';
 import '../services/class_setup_service.dart';
 import '../services/parent_link_service.dart';
+import '../services/timetable_service.dart';
 import '../theme.dart';
 import '../widgets/motion.dart';
 import 'activity_screen.dart';
@@ -32,6 +33,7 @@ const _sections = <_Section>[
   _Section('Payroll', Icons.payments_rounded),
   _Section('Reviews', Icons.star_rounded),
   _Section('Activity', Icons.timeline_rounded),
+  _Section('Classes & teachers', Icons.class_rounded),
 ];
 
 // ----- Sample staff data -----
@@ -86,6 +88,8 @@ class _AdminHomeState extends State<AdminHome> {
         return const _PayrollPage();
       case 7:
         return const _ReviewsPage();
+      case 9:
+        return const _ClassesPage();
       default:
         return ActivityFeed(schoolId: AuthService.profile?.schoolId);
     }
@@ -1531,6 +1535,229 @@ class _StudentDetailsLine extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Text(parts.join(' · '), style: const TextStyle(color: AppColors.teal, fontSize: 12.5, fontWeight: FontWeight.w600)),
+    );
+  }
+}
+
+// ------------------------------------------------------------ CLASSES & TEACHERS
+
+/// Who teaches which subject in which class, and each class's in-charge.
+/// Every change goes through ClassSetupService, which keeps teachers' profiles in step.
+class _ClassesPage extends StatefulWidget {
+  const _ClassesPage();
+
+  @override
+  State<_ClassesPage> createState() => _ClassesPageState();
+}
+
+class _ClassesPageState extends State<_ClassesPage> {
+  String get _schoolId => AuthService.profile!.schoolId!;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _classes =
+      AuthService.db.collection('schools').doc(_schoolId).collection('classes').snapshots();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _teachers =
+      AuthService.members(_schoolId).where('role', isEqualTo: Roles.teacher).snapshots();
+  bool _busy = false;
+
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  /// Runs a change, then says what is still missing.
+  Future<void> _run(Future<void> Function() change, String done) async {
+    setState(() => _busy = true);
+    try {
+      await change();
+      final r = await ClassSetupService.syncSchool(_schoolId);
+      final gaps = [
+        if (r.unassignedTeachers.isNotEmpty) 'No class yet: ${r.unassignedTeachers.join(', ')}',
+        if (r.classesWithoutInCharge.isNotEmpty) 'No class teacher: ${r.classesWithoutInCharge.map(TimetableService.labelFor).join(', ')}',
+      ];
+      if (mounted) _say([done, ...gaps].join('  ·  '));
+    } catch (e) {
+      if (mounted) _say(AuthService.friendly(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _addClass() async {
+    final name = TextEditingController(text: 'Class ');
+    final section = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add a class'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: name, decoration: const InputDecoration(labelText: 'Class (e.g. Class 7)')),
+            TextField(controller: section, decoration: const InputDecoration(labelText: 'Section (e.g. B)')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
+        ],
+      ),
+    );
+    if (ok != true || name.text.trim().length < 2 || section.text.trim().isEmpty) return;
+    await _run(() => ClassSetupService.ensureClass(_schoolId, name.text.trim(), section.text.trim()), 'Class added');
+  }
+
+  Future<void> _editSubject(String classId, Map<String, String> teachers, {String? subject, String? teacherUid}) async {
+    final name = TextEditingController(text: subject ?? '');
+    var who = teacherUid ?? teachers.keys.first;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(subject == null ? 'Add a subject to ${TimetableService.labelFor(classId)}' : 'Change teacher for $subject'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: name, enabled: subject == null, decoration: const InputDecoration(labelText: 'Subject (e.g. Mathematics)')),
+                DropdownButtonFormField<String>(
+                  initialValue: who,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Teacher'),
+                  items: [for (final e in teachers.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                  onChanged: (v) => setD(() => who = v ?? who),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || name.text.trim().isEmpty) return;
+    await _run(() => ClassSetupService.assignSubject(_schoolId, classId, name.text.trim(), who),
+        '${name.text.trim()} in ${TimetableService.labelFor(classId)}: ${teachers[who]}');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _teachers,
+      builder: (context, t) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _classes,
+        builder: (context, c) {
+          final err = t.error ?? c.error;
+          final teachers = <String, String>{
+            for (final d in (t.data?.docs ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[])) d.id: '${d.data()['name'] ?? d.id}',
+          };
+          final sortedTeachers = Map.fromEntries(teachers.entries.toList()..sort((a, b) => a.value.compareTo(b.value)));
+          final classes = [...(c.data?.docs ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[])]..sort((a, b) => a.id.compareTo(b.id));
+          final assigned = <String>{
+            for (final cl in classes) ...[
+              '${cl.data()['classTeacherUid'] ?? ''}',
+              for (final s in (cl.data()['subjects'] as List<dynamic>? ?? const [])) if (s is Map) '${s['teacherUid']}',
+            ],
+          };
+          final idle = [for (final e in sortedTeachers.entries) if (!assigned.contains(e.key)) e.value];
+          return ListView(
+            padding: _pad,
+            children: [
+              const _Title('Classes & teachers', sub: 'Who teaches which subject, and each class\'s class teacher'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : () => _run(() async {}, 'Everything is in step'),
+                    icon: const Icon(Icons.sync, size: 18),
+                    label: const Text('Check and sync'),
+                  ),
+                  FilledButton.icon(onPressed: _busy ? null : _addClass, icon: const Icon(Icons.add, size: 18), label: const Text('Add class')),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_busy) const LinearProgressIndicator(minHeight: 2),
+              if (err != null) _Card(child: Text('Could not load: ${AuthService.friendly(err)}')),
+              if (!t.hasData || !c.hasData) const LinearProgressIndicator(minHeight: 2),
+              if (idle.isNotEmpty) ...[
+                _Card(child: Text('Teachers with no class yet: ${idle.join(', ')}', style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600))),
+                const SizedBox(height: 12),
+              ],
+              if (t.hasData && c.hasData && classes.isEmpty) const _Card(child: Text('No classes yet. Tap "Add class".')),
+              for (final cl in classes) ...[
+                _classCard(cl.id, cl.data(), sortedTeachers),
+                const SizedBox(height: 12),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _classCard(String classId, Map<String, dynamic> d, Map<String, String> teachers) {
+    final subjects = [for (final s in (d['subjects'] as List<dynamic>? ?? const [])) if (s is Map) s]
+      ..sort((a, b) => '${a['subject']}'.compareTo('${b['subject']}'));
+    final inCharge = '${d['classTeacherUid'] ?? ''}';
+    final students = (d['studentUids'] as List<dynamic>? ?? const []).length;
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(TimetableService.labelFor(classId),
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
+              ),
+              Text('$students student${students == 1 ? '' : 's'}', style: const TextStyle(color: AppColors.muted)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            initialValue: teachers.containsKey(inCharge) ? inCharge : '',
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Class teacher (in-charge)'),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('None')),
+              for (final e in teachers.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: _busy
+                ? null
+                : (v) => _run(() => ClassSetupService.setClassTeacher(_schoolId, classId, v ?? ''),
+                    v == null || v.isEmpty ? 'Class teacher removed' : '${teachers[v]} is now class teacher of ${TimetableService.labelFor(classId)}'),
+          ),
+          const SizedBox(height: 8),
+          if (subjects.isEmpty) const Text('No subjects yet.', style: TextStyle(color: AppColors.muted)),
+          for (final s in subjects)
+            Row(
+              children: [
+                Expanded(child: Text('${s['subject']}', style: const TextStyle(fontWeight: FontWeight.w600))),
+                Expanded(child: Text(teachers['${s['teacherUid']}'] ?? '${s['teacherName'] ?? ''}')),
+                IconButton(
+                  tooltip: 'Change teacher',
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: _busy || teachers.isEmpty
+                      ? null
+                      : () => _editSubject(classId, teachers, subject: '${s['subject']}', teacherUid: teachers.containsKey('${s['teacherUid']}') ? '${s['teacherUid']}' : null),
+                ),
+                IconButton(
+                  tooltip: 'Remove subject',
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  onPressed: _busy ? null : () => _run(() => ClassSetupService.removeSubject(_schoolId, classId, '${s['subject']}'), '${s['subject']} removed'),
+                ),
+              ],
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _busy || teachers.isEmpty ? null : () => _editSubject(classId, teachers),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add subject'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

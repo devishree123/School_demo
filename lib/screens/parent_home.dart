@@ -412,8 +412,6 @@ class _HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final present = attendanceLast10.where((s) => s == 'Present').length;
-    final pct = present * 100 / attendanceLast10.length;
     final feesDue = fees.where((f) => f['paid'] == false).fold<int>(0, (a, f) => a + (f['amount'] as int));
 
     return ListView(
@@ -441,9 +439,14 @@ class _HomePage extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text('Good morning,', style: TextStyle(color: Colors.white70, fontSize: 14)),
-                            Text(childName, style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                            _ChildText((c) => c?.name ?? '', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
                             SizedBox(height: 2),
-                            Text('$childClass · Roll 14 (sample)', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                            _ChildText(
+                              (c) => c == null
+                                  ? 'Child not linked yet'
+                                  : [TimetableService.labelFor(c.classId), if (c.rollNo.isNotEmpty) 'Roll ${c.rollNo}'].join(' · '),
+                              style: TextStyle(color: Colors.white70, fontSize: 13),
+                            ),
                           ],
                         ),
                       ),
@@ -464,7 +467,7 @@ class _HomePage extends StatelessWidget {
           childAspectRatio: 2.0,
           children: [
             _stat(Icons.how_to_reg_rounded, const Color(0xFF16A34A),
-                CountUp(value: pct, format: (v) => '${v.round()}%', style: _statStyle), 'Attendance (last 10 days)', 0),
+                const _MonthAttendance(style: _statStyle), 'Attendance (this month)', 0),
             _stat(Icons.menu_book_rounded, const Color(0xFFF97316),
                 const _PendingHomework(style: _statStyle), 'Homework pending', 80),
             _stat(Icons.payments_rounded, const Color(0xFFDC2626),
@@ -1099,40 +1102,112 @@ class _ReportPageState extends State<_ReportPage> {
 
 // ------------------------------------------------------------ 6. STUDENT PROFILE
 
-class _ProfilePage extends StatelessWidget {
+class _ProfilePage extends StatefulWidget {
   const _ProfilePage();
 
   @override
+  State<_ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<_ProfilePage> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+
+  @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        // The student's own photo, large, so the parent can see their child
-        const Center(
-          child: Column(
-            children: [
-              _PhotoAvatar(radius: 56),
-              SizedBox(height: 8),
-              Text(childName, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
-              Text('Tap the photo to change it', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        const _Title('Student profile'),
-        _Card(
-          child: Column(
-            children: [
-              _InfoRow('Name', childName),
-              _InfoRow('Class', childClass),
-              _InfoRow('Roll number', '14 (sample)'),
-              _InfoRow('Parent contact', 'Sample: +91 00000 00000'),
-            ],
-          ),
-        ),
-      ],
+    return FutureBuilder<LinkedChild?>(
+      future: _child,
+      builder: (context, c) {
+        final child = c.data;
+        final d = child?.data ?? const <String, dynamic>{};
+        String v(String key) => '${d[key] ?? ''}'.trim();
+        return ListView(
+          padding: _pad,
+          children: [
+            // The student's own photo, large, so the parent can see their child
+            Center(
+              child: Column(
+                children: [
+                  const _PhotoAvatar(radius: 56),
+                  const SizedBox(height: 8),
+                  Text(child?.name ?? '', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                  const Text('Tap the photo to change it', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            const _Title('Student profile'),
+            if (c.hasError) _Card(child: Text('Could not load the profile: ${AuthService.friendly(c.error!)}')),
+            if (c.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            if (c.connectionState == ConnectionState.done && !c.hasError && child == null)
+              const _Card(child: Text('Your child is not linked to your login yet. Please ask the school office to add your email as the parent email on your child\'s record.')),
+            if (child != null)
+              _Card(
+                child: Column(
+                  children: [
+                    _InfoRow('Name', child.name),
+                    _InfoRow('Class', child.classId.isEmpty ? 'Not set' : TimetableService.labelFor(child.classId)),
+                    _InfoRow('Roll number', child.rollNo.isEmpty ? 'Not set' : child.rollNo),
+                    if (v('age').isNotEmpty) _InfoRow('Age', v('age')),
+                    if (v('bloodGroup').isNotEmpty) _InfoRow('Blood group', v('bloodGroup')),
+                    if (v('parentName').isNotEmpty) _InfoRow('Parent', v('parentName')),
+                    if (v('parentEmail').isNotEmpty) _InfoRow('Parent email', v('parentEmail')),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
+}
+
+/// A line of text about the linked child (empty while loading).
+class _ChildText extends StatefulWidget {
+  const _ChildText(this.text, {this.style});
+  final String Function(LinkedChild? child) text;
+  final TextStyle? style;
+
+  @override
+  State<_ChildText> createState() => _ChildTextState();
+}
+
+class _ChildTextState extends State<_ChildText> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<LinkedChild?>(
+        future: _child,
+        builder: (context, c) => Text(c.connectionState == ConnectionState.done ? widget.text(c.data) : '', style: widget.style),
+      );
+}
+
+/// The child's attendance this month: present days out of marked school days (for the home page).
+class _MonthAttendance extends StatefulWidget {
+  const _MonthAttendance({required this.style});
+  final TextStyle style;
+
+  @override
+  State<_MonthAttendance> createState() => _MonthAttendanceState();
+}
+
+class _MonthAttendanceState extends State<_MonthAttendance> {
+  late final Future<Map<int, String>> _days = () async {
+    final c = await ParentLinkService.myChild();
+    if (c == null) return const <int, String>{};
+    return AttendanceService.studentMonth(c.schoolId, c.uid, DateTime.now());
+  }();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<int, String>>(
+        future: _days,
+        builder: (context, snap) {
+          final days = snap.data ?? const <int, String>{};
+          final marked = days.values.where((s) => s == 'Present' || s == 'Absent' || s == 'Leave').length;
+          if (marked == 0) return Text('—', style: widget.style);
+          final present = days.values.where((s) => s == 'Present').length;
+          return CountUp(value: present * 100 / marked, format: (v) => '${v.round()}%', style: widget.style);
+        },
+      );
 }
 
 // ------------------------------------------------------------ 7. ONLINE PAYMENT
