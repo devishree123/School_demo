@@ -106,8 +106,9 @@ class StudentDashboardTab extends StatelessWidget {
         Wrap(
           spacing: 8,
           children: [
-            ActionChip(avatar: const Icon(Icons.timer_rounded, size: 18), label: const Text('Start focus timer'), onPressed: () => onOpen(5)),
+            ActionChip(avatar: const Icon(Icons.timer_rounded, size: 18), label: const Text('Start focus timer'), onPressed: () => onOpen(6)),
             ActionChip(avatar: const Icon(Icons.assignment_rounded, size: 18), label: const Text('Homework'), onPressed: () => onOpen(2)),
+            ActionChip(avatar: const Icon(Icons.event_available_rounded, size: 18), label: const Text('My attendance'), onPressed: () => onOpen(5)),
           ],
         ),
       ],
@@ -1096,6 +1097,158 @@ class _StudentClassesTabState extends State<StudentClassesTab> {
           );
         },
       ),
+    );
+  }
+}
+
+// ------------------------------------------------------------ ATTENDANCE
+
+/// The student's own attendance, a month at a time, as marked by the class in-charge.
+class StudentAttendanceTab extends StatefulWidget {
+  const StudentAttendanceTab({super.key});
+
+  @override
+  State<StudentAttendanceTab> createState() => _StudentAttendanceTabState();
+}
+
+class _StudentAttendanceTabState extends State<StudentAttendanceTab> {
+  static const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+      'November', 'December'];
+  static const _heads = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  final _p = AuthService.profile;
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  late Future<Map<int, String>> _days = _load();
+
+  Future<Map<int, String>> _load() => _p?.schoolId == null
+      ? Future.value(const <int, String>{})
+      : AttendanceService.studentMonth(_p!.schoolId!, _p.uid, _month);
+
+  void _move(int by) {
+    final next = DateTime(_month.year, _month.month + by);
+    final now = DateTime.now();
+    if (next.isAfter(DateTime(now.year, now.month))) return;
+    setState(() {
+      _month = next;
+      _days = _load();
+    });
+  }
+
+  Color _color(String? s) => switch (s) {
+        'Present' => const Color(0xFF16A34A),
+        'Absent' => AppColors.danger,
+        'Leave' => AppColors.gold,
+        _ => AppColors.line,
+      };
+
+  Widget _count(String label, int n, Color c) => Column(children: [
+        Text('$n', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: c)),
+        Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final isThisMonth = _month.year == now.year && _month.month == now.month;
+    return FutureBuilder<Map<int, String>>(
+      future: _days,
+      builder: (context, snap) {
+        final days = snap.data ?? const <int, String>{};
+        final present = days.values.where((s) => s == 'Present').length;
+        final absent = days.values.where((s) => s == 'Absent').length;
+        final leave = days.values.where((s) => s == 'Leave').length;
+        final marked = present + absent + leave;
+        final inMonth = DateTime(_month.year, _month.month + 1, 0).day;
+        final offset = DateTime(_month.year, _month.month, 1).weekday - 1;
+        return ListView(
+          padding: _pad,
+          children: [
+            _title('My attendance', 'Marked by your class in-charge'),
+            Row(
+              children: [
+                IconButton(onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left_rounded)),
+                Expanded(
+                  child: Text('${_months[_month.month - 1]} ${_month.year}',
+                      textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                ),
+                IconButton(onPressed: isThisMonth ? null : () => _move(1), icon: const Icon(Icons.chevron_right_rounded)),
+              ],
+            ),
+            if (snap.hasError) Text('Could not load attendance: ${AuthService.friendly(snap.error!)}'),
+            if (snap.connectionState != ConnectionState.done) const LinearProgressIndicator(minHeight: 2),
+            const SizedBox(height: 8),
+            TiltCard(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _count('Present', present, const Color(0xFF16A34A)),
+                  _count('Absent', absent, AppColors.danger),
+                  _count('Leave', leave, AppColors.gold),
+                  _count('Attendance', marked == 0 ? 0 : (present * 100 / marked).round(), AppColors.navy),
+                ],
+              ),
+            ),
+            if (marked > 0)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('Attendance is the % of marked days you were present.', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+              ),
+            const SizedBox(height: 12),
+            TiltCard(
+              child: Column(
+                children: [
+                  Row(children: [
+                    for (final h in _heads)
+                      Expanded(
+                        child: Text(h,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.muted)),
+                      ),
+                  ]),
+                  const SizedBox(height: 6),
+                  GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: 7,
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                    childAspectRatio: 1.15,
+                    children: [
+                      for (var i = 0; i < offset; i++) const SizedBox(),
+                      for (var d = 1; d <= inMonth; d++)
+                        Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: days[d] == null ? Colors.transparent : _color(days[d]).withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isThisMonth && d == now.day ? AppColors.navy : _color(days[d]).withValues(alpha: days[d] == null ? 0.4 : 1),
+                              width: isThisMonth && d == now.day ? 2 : 1,
+                            ),
+                          ),
+                          child: Text('$d',
+                              style: TextStyle(
+                                  fontWeight: days[d] == null ? FontWeight.w500 : FontWeight.w800,
+                                  color: days[d] == null ? AppColors.muted : _color(days[d]))),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(spacing: 14, runSpacing: 6, children: [
+              for (final s in ['Present', 'Absent', 'Leave'])
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(width: 12, height: 12, decoration: BoxDecoration(color: _color(s), borderRadius: BorderRadius.circular(3))),
+                  const SizedBox(width: 6),
+                  Text(s, style: const TextStyle(fontSize: 12)),
+                ]),
+              const Text('Blank: not marked / holiday', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            ]),
+          ],
+        );
+      },
     );
   }
 }
