@@ -1,0 +1,254 @@
+// Firestore rules tests, run on Google's hosted Rules test service (no emulator or Java needed).
+//
+//   node scripts/rules_test.js            tests firestore.rules in this folder
+//   node scripts/rules_test.js --live     also checks the deployed rules are the same as firestore.rules
+//
+// Uses your gcloud login (gcloud auth print-access-token). Each case says who asks, what they do, and
+// whether the rules must allow or deny it. A small made-up school is used as the database: every get(),
+// exists() and getAfter() the rules make is answered from it.
+
+const { execSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const PROJECT = 'my-school-platform-86c34';
+const RULES = fs.readFileSync(process.env.RULES_FILE || path.join(__dirname, '..', 'firestore.rules'), 'utf8');
+const ROOT = '/databases/(default)/documents';
+const NOW = '2026-12-13T10:00:00Z';
+const S = 'sch1';
+const C8 = 'class-8-B';
+const C9 = 'class-9-A';
+
+// ---------------------------------------------------------------- made-up school
+const db = {
+  'users/owner': { role: 'superadmin' },
+  'users/admin1': { role: 'schoolAdmin', schoolId: S },
+  'users/admin2': { role: 'schoolAdmin', schoolId: 'sch2' },
+  'users/t1': { role: 'teacher', schoolId: S, classes: [C8], classTeacherOf: C8 },
+  'users/t2': { role: 'teacher', schoolId: S, classes: [C9], classTeacherOf: C9 },
+  'users/p1': { role: 'parent', schoolId: S, childUids: ['s1'], classIds: [C8] },
+  'users/p2': { role: 'parent', schoolId: S, childUids: ['s2'], classIds: [C9] },
+  'users/s1': { role: 'student', schoolId: S, classId: C8, parentUid: 'p1', name: 'Asha' },
+  'users/s2': { role: 'student', schoolId: S, classId: C9, parentUid: 'p2', name: 'Ravi' },
+  [`schools/${S}`]: { name: 'ABC' },
+  [`schools/${S}/classes/${C8}`]: { classTeacherUid: 't1', studentUids: ['s1'] },
+  [`schools/${S}/classes/${C9}`]: { classTeacherUid: 't2', studentUids: ['s2'] },
+  [`schools/${S}/members/s1`]: { role: 'student', name: 'Asha' },
+  [`schools/${S}/homework/hw1`]: { classId: C8, subject: 'Maths', task: 'Ex 1', dueDate: '', dueText: '', teacherUid: 't1', teacherName: 'T1' },
+  [`schools/${S}/assessments/a1`]: { classId: C8, subject: 'Maths', name: 'UT1', term: 'Term 1', maxMarks: 100, published: true, teacherUid: 't1' },
+  [`schools/${S}/assessments/a2`]: { classId: C8, subject: 'Maths', name: 'UT2', term: 'Term 1', maxMarks: 100, published: false, teacherUid: 't1' },
+  [`schools/${S}/marks/a1_s1`]: { assessmentId: 'a1', studentUid: 's1', classId: C8, published: true, teacherUid: 't1', marks: 80, maxMarks: 100 },
+  [`schools/${S}/marks/a2_s1`]: { assessmentId: 'a2', studentUid: 's1', classId: C8, published: false, teacherUid: 't1', marks: 70, maxMarks: 100 },
+  [`schools/${S}/studentAttendance/s1_2026-12`]: { studentUid: 's1', classId: C8, month: '2026-12', days: { 7: 'Present' } },
+  [`schools/${S}/leaveRequests/l1`]: { studentUid: 's1', classId: C8, parentUid: 'p1', status: 'pending', from: '2026-12-20', to: '2026-12-21', days: 2, reason: 'Trip' },
+  [`schools/${S}/events/e1`]: { kind: 'exam', title: 'UT', date: '2026-12-20', time: '', subject: 'Science', description: '', audience: C9, createdBy: 't2', createdByName: 'T2' },
+  [`schools/${S}/events/e2`]: { kind: 'event', title: 'Sports day', date: '2026-12-22', time: '', subject: '', description: '', audience: 'school', createdBy: 'admin1', createdByName: 'A' },
+  [`schools/${S}/fees/f1`]: { title: 'Term 2', amount: 5000, dueDate: '2026-12-31', term: '', audience: 'school' },
+  [`schools/${S}/fees/f2`]: { title: 'Lab', amount: 800, dueDate: '2026-12-31', term: '', audience: C9 },
+  [`schools/${S}/feePayments/f1_s1`]: { feeId: 'f1', studentUid: 's1', classId: C8, amount: 5000, method: 'cash' },
+  [`schools/${S}/feePayments/f2_s2`]: { feeId: 'f2', studentUid: 's2', classId: C9, amount: 800, method: 'online' },
+  [`schools/${S}/feeOrders/o1`]: { feeId: 'f1', studentUid: 's1', parentUid: 'p1', amount: 5000 },
+  [`schools/${S}/buses/b1`]: { number: 'Bus 1', attendantUid: 't1', studentUids: ['s1'] },
+  [`schools/${S}/busLocations/b1`]: { lat: 13, lng: 80, active: true },
+  [`schools/${S}/threads/s1_t1`]: { studentUid: 's1', classId: C8, teacherUid: 't1', studentName: 'Asha', teacherName: 'T1' },
+  [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
+  [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
+};
+
+// ---------------------------------------------------------------- helpers
+const full = (p) => `${ROOT}/${p}`;
+
+function mocks(after) {
+  const m = [];
+  const all = { ...db, ...(after || {}) };
+  for (const [p, data] of Object.entries(db)) {
+    m.push({ function: 'get', args: [{ exactValue: full(p) }], result: { value: { data } } });
+    m.push({ function: 'exists', args: [{ exactValue: full(p) }], result: { value: true } });
+  }
+  for (const [p, data] of Object.entries(all)) {
+    m.push({ function: 'getAfter', args: [{ exactValue: full(p) }], result: { value: { data } } });
+  }
+  // Anything else does not exist.
+  m.push({ function: 'exists', args: [{ anyValue: {} }], result: { value: false } });
+  return m;
+}
+
+const cases = [];
+/** who: uid or null; op: get|create|update|delete; p: path; data: new data (writes); expect: ALLOW|DENY */
+function t(name, who, op, p, expect, data) {
+  const existing = db[p];
+  const after = data ? { [p]: data } : undefined;
+  const request = {
+    auth: who ? { uid: who } : null,
+    path: full(p),
+    method: op,
+    time: NOW,
+  };
+  if (data) request.resource = { data };
+  const tc = { expectation: expect, request, functionMocks: mocks(after) };
+  if (existing) tc.resource = { data: existing };
+  cases.push({ name, tc });
+}
+const merged = (p, changes) => ({ ...db[p], ...changes });
+
+// ---------------------------------------------------------------- cases
+// Profiles and login security
+t('parent reads own child', 'p1', 'get', 'users/s1', 'ALLOW');
+t('parent cannot read another child', 'p1', 'get', 'users/s2', 'DENY');
+t('teacher reads student of own class', 't1', 'get', 'users/s1', 'ALLOW');
+t('teacher cannot read student of other class', 't2', 'get', 'users/s1', 'DENY');
+t('parent cannot make self admin', 'p1', 'update', 'users/p1', 'DENY', merged('users/p1', { role: 'schoolAdmin' }));
+t('admin cannot make a student an admin', 'admin1', 'update', 'users/s1', 'DENY', merged('users/s1', { role: 'schoolAdmin' }));
+t('admin can set student bus', 'admin1', 'update', 'users/s1', 'ALLOW', merged('users/s1', { busId: 'b1' }));
+t('admin of other school cannot edit student', 'admin2', 'update', 'users/s1', 'DENY', merged('users/s1', { busId: 'b1' }));
+t('no password may be stored', 'admin1', 'create', 'users/new1', 'DENY', { role: 'parent', schoolId: S, password: 'x' });
+t('signed-out cannot read profiles', null, 'get', 'users/s1', 'DENY');
+t('parent cannot read school members', 'p1', 'get', `schools/${S}/members/s1`, 'DENY');
+t('admin reads school members', 'admin1', 'get', `schools/${S}/members/s1`, 'ALLOW');
+
+// Classes
+t('parent reads own child class', 'p1', 'get', `schools/${S}/classes/${C8}`, 'ALLOW');
+t('parent cannot read other class', 'p1', 'get', `schools/${S}/classes/${C9}`, 'DENY');
+t('teacher cannot change classes', 't1', 'update', `schools/${S}/classes/${C8}`, 'DENY', merged(`schools/${S}/classes/${C8}`, { classTeacherUid: 't2' }));
+
+// Attendance
+t('in-charge saves class attendance', 't1', 'create', `schools/${S}/attendance/${C8}_2026-12-13`, 'ALLOW', { classId: C8, date: '2026-12-13', present: { s1: true } });
+t('other teacher cannot save attendance', 't2', 'create', `schools/${S}/attendance/${C8}_2026-12-13`, 'DENY', { classId: C8, date: '2026-12-13', present: { s1: true } });
+t('parent reads own child month', 'p1', 'get', `schools/${S}/studentAttendance/s1_2026-12`, 'ALLOW');
+t('parent cannot read other child month', 'p2', 'get', `schools/${S}/studentAttendance/s1_2026-12`, 'DENY');
+
+// Homework
+const hw = { classId: C8, subject: 'Maths', task: 'Ex 2', dueDate: '', dueText: '', teacherUid: 't1', teacherName: 'T1', createdAt: NOW, updatedAt: NOW };
+t('teacher posts homework to own class', 't1', 'create', `schools/${S}/homework/hw2`, 'ALLOW', hw);
+t('teacher cannot post to other class', 't2', 'create', `schools/${S}/homework/hw2`, 'DENY', { ...hw, teacherUid: 't2' });
+t('homework with unknown field refused', 't1', 'create', `schools/${S}/homework/hw2`, 'DENY', { ...hw, hacked: true });
+t('parent of class reads homework', 'p1', 'get', `schools/${S}/homework/hw1`, 'ALLOW');
+t('parent of other class cannot read homework', 'p2', 'get', `schools/${S}/homework/hw1`, 'DENY');
+t('other school admin cannot read homework', 'admin2', 'get', `schools/${S}/homework/hw1`, 'DENY');
+const st = { homeworkId: 'hw1', studentUid: 's1', classId: C8, done: true, by: 'p1', updatedAt: NOW };
+t('parent ticks own child homework', 'p1', 'create', `schools/${S}/homeworkStatus/hw1_s1`, 'ALLOW', st);
+t('parent cannot tick another child', 'p2', 'create', `schools/${S}/homeworkStatus/hw1_s1`, 'DENY', { ...st, by: 'p2' });
+
+// Marks
+t('parent reads published mark', 'p1', 'get', `schools/${S}/marks/a1_s1`, 'ALLOW');
+t('parent cannot read unpublished mark', 'p1', 'get', `schools/${S}/marks/a2_s1`, 'DENY');
+t('parent cannot read another child mark', 'p2', 'get', `schools/${S}/marks/a1_s1`, 'DENY');
+const mk = { assessmentId: 'a1', studentUid: 's1', classId: C8, subject: 'Maths', name: 'UT1', term: 'Term 1', marks: 90, maxMarks: 100, absent: false, remark: '', published: true, teacherUid: 't1', updatedAt: NOW };
+t('test teacher enters a mark', 't1', 'update', `schools/${S}/marks/a1_s1`, 'ALLOW', mk);
+t('mark above the maximum refused', 't1', 'update', `schools/${S}/marks/a1_s1`, 'DENY', { ...mk, marks: 150 });
+t('other teacher cannot enter marks', 't2', 'update', `schools/${S}/marks/a1_s1`, 'DENY', mk);
+
+// Leave
+const lv = { studentUid: 's1', studentName: 'Asha', classId: C8, parentUid: 'p1', parentName: 'P1', from: '2026-12-20', to: '2026-12-21', days: 2, reason: 'Trip', status: 'pending', createdAt: NOW, updatedAt: NOW };
+t('parent asks leave for own child', 'p1', 'create', `schools/${S}/leaveRequests/l2`, 'ALLOW', lv);
+t('parent cannot ask leave for another child', 'p2', 'create', `schools/${S}/leaveRequests/l2`, 'DENY', { ...lv, parentUid: 'p2' });
+const decide = merged(`schools/${S}/leaveRequests/l1`, { status: 'approved', decidedBy: 't1', decidedByName: 'T1', decidedAt: NOW, updatedAt: NOW });
+t('in-charge approves leave', 't1', 'update', `schools/${S}/leaveRequests/l1`, 'ALLOW', decide);
+t('other teacher cannot approve leave', 't2', 'update', `schools/${S}/leaveRequests/l1`, 'DENY', { ...decide, decidedBy: 't2' });
+t('parent cannot approve own leave', 'p1', 'update', `schools/${S}/leaveRequests/l1`, 'DENY', { ...decide, decidedBy: 'p1' });
+
+// Events
+const ev = { kind: 'exam', title: 'UT 2', date: '2026-12-28', time: '09:30', subject: 'Maths', description: '', audience: C8, createdBy: 't1', createdByName: 'T1', createdAt: NOW, updatedAt: NOW };
+t('teacher adds exam for own class', 't1', 'create', `schools/${S}/events/e3`, 'ALLOW', ev);
+t('teacher cannot add whole-school event', 't1', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, audience: 'school' });
+t('teacher cannot add event for other class', 't1', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, audience: C9 });
+t('admin adds whole-school event', 'admin1', 'create', `schools/${S}/events/e3`, 'ALLOW', { ...ev, audience: 'school', createdBy: 'admin1' });
+t('parent sees whole-school event', 'p1', 'get', `schools/${S}/events/e2`, 'ALLOW');
+t('parent cannot see other class exam', 'p1', 'get', `schools/${S}/events/e1`, 'DENY');
+
+// Fees and payments
+const fee = { title: 'Bus fee', amount: 1200, dueDate: '2027-01-10', term: '', audience: 'school', createdBy: 'admin1', createdAt: NOW, updatedAt: NOW };
+t('admin adds fee', 'admin1', 'create', `schools/${S}/fees/f3`, 'ALLOW', fee);
+t('parent cannot add fee', 'p1', 'create', `schools/${S}/fees/f3`, 'DENY', fee);
+t('parent sees whole-school fee', 'p1', 'get', `schools/${S}/fees/f1`, 'ALLOW');
+t('parent cannot see other class fee', 'p1', 'get', `schools/${S}/fees/f2`, 'DENY');
+const pay = { feeId: 'f2', studentUid: 's2', classId: C9, amount: 800, method: 'cash', receiptNo: 'R-1', reference: '', paidAt: NOW, recordedBy: 'admin1', recordedByName: 'A' };
+t('admin records cash payment', 'admin1', 'create', `schools/${S}/feePayments/f2_s9`, 'ALLOW', { ...pay, studentUid: 's9' });
+t('parent cannot mark fee paid', 'p2', 'create', `schools/${S}/feePayments/f2_s9`, 'DENY', { ...pay, studentUid: 's9', recordedBy: 'p2' });
+t('app cannot write online payment', 'admin1', 'create', `schools/${S}/feePayments/f2_s9`, 'DENY', { ...pay, studentUid: 's9', method: 'online' });
+t('payment amount must match fee', 'admin1', 'create', `schools/${S}/feePayments/f2_s9`, 'DENY', { ...pay, studentUid: 's9', amount: 1 });
+t('payments cannot be edited', 'admin1', 'update', `schools/${S}/feePayments/f1_s1`, 'DENY', merged(`schools/${S}/feePayments/f1_s1`, { amount: 1 }));
+t('online payment cannot be deleted', 'admin1', 'delete', `schools/${S}/feePayments/f2_s2`, 'DENY');
+t('parent reads own child payment', 'p1', 'get', `schools/${S}/feePayments/f1_s1`, 'ALLOW');
+t('parent cannot read another child payment', 'p2', 'get', `schools/${S}/feePayments/f1_s1`, 'DENY');
+t('parent cannot read payment orders', 'p1', 'get', `schools/${S}/feeOrders/o1`, 'DENY');
+t('parent cannot create payment orders', 'p1', 'create', `schools/${S}/feeOrders/o2`, 'DENY', { feeId: 'f1', amount: 1 });
+
+// Buses
+t('parent of rider sees bus', 'p1', 'get', `schools/${S}/buses/b1`, 'ALLOW');
+t('other parent cannot see bus', 'p2', 'get', `schools/${S}/buses/b1`, 'DENY');
+t('parent of rider sees bus location', 'p1', 'get', `schools/${S}/busLocations/b1`, 'ALLOW');
+t('other parent cannot see bus location', 'p2', 'get', `schools/${S}/busLocations/b1`, 'DENY');
+const loc = { lat: 13.05, lng: 80.2, speedKmh: 20, active: true, by: 't1', updatedAt: NOW };
+t('attendant shares bus location', 't1', 'update', `schools/${S}/busLocations/b1`, 'ALLOW', loc);
+t('other teacher cannot move the bus', 't2', 'update', `schools/${S}/busLocations/b1`, 'DENY', { ...loc, by: 't2' });
+t('parent cannot move the bus', 'p1', 'update', `schools/${S}/busLocations/b1`, 'DENY', { ...loc, by: 'p1' });
+
+// Messages
+t('parent reads own conversation', 'p1', 'get', `schools/${S}/threads/s1_t1`, 'ALLOW');
+t('other parent cannot read conversation', 'p2', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
+t('other teacher cannot read conversation', 't2', 'get', `schools/${S}/threads/s1_t1`, 'DENY');
+const msg = { from: 'p1', fromName: 'P1', fromRole: 'parent', text: 'Hello', at: NOW };
+t('parent sends message', 'p1', 'create', `schools/${S}/threads/s1_t1/messages/m1`, 'ALLOW', msg);
+t('outsider cannot send message', 'p2', 'create', `schools/${S}/threads/s1_t1/messages/m1`, 'DENY', { ...msg, from: 'p2' });
+t('cannot send as someone else', 'p1', 'create', `schools/${S}/threads/s1_t1/messages/m1`, 'DENY', { ...msg, from: 't1', fromRole: 'teacher' });
+
+// Alerts
+t('parent reads own alert', 'p1', 'get', `schools/${S}/notifications/n1`, 'ALLOW');
+t('others cannot read the alert', 'p2', 'get', `schools/${S}/notifications/n1`, 'DENY');
+t('parent reads class alert', 'p1', 'get', `schools/${S}/notifications/n2`, 'ALLOW');
+t('other class parent cannot read class alert', 'p2', 'get', `schools/${S}/notifications/n2`, 'DENY');
+
+// ---------------------------------------------------------------- run
+function token() {
+  return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
+}
+
+async function call(url, body, tok) {
+  const res = await fetch(url, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${tok}`, 'x-goog-user-project': PROJECT, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(JSON.stringify(json.error || json).slice(0, 800));
+  return json;
+}
+
+async function main() {
+  const tok = token();
+  let failed = 0;
+  const size = 20;
+  for (let i = 0; i < cases.length; i += size) {
+    const batch = cases.slice(i, i + size);
+    const out = await call(`https://firebaserules.googleapis.com/v1/projects/${PROJECT}:test`, {
+      source: { files: [{ name: 'firestore.rules', content: RULES }] },
+      testSuite: { testCases: batch.map((c) => c.tc) },
+    }, tok);
+    const errors = (out.issues || []).filter((x) => x.severity === 'ERROR');
+    if (errors.length) throw new Error('Rules do not compile: ' + JSON.stringify(errors));
+    out.testResults.forEach((r, j) => {
+      const c = batch[j];
+      const ok = r.state === 'SUCCESS';
+      if (!ok) failed++;
+      console.log(`${ok ? 'PASS' : 'FAIL'}  ${c.tc.expectation.padEnd(5)} ${c.name}`);
+      if (!ok) console.log('      ' + (r.errors || []).join(' | ') + (r.debugMessages ? ' ' + r.debugMessages.join(' ') : ''));
+    });
+  }
+  console.log(`\n${cases.length - failed} of ${cases.length} passed`);
+
+  if (process.argv.includes('--live')) {
+    const rel = await call(`https://firebaserules.googleapis.com/v1/projects/${PROJECT}/releases/cloud.firestore`, null, tok);
+    const rs = await call(`https://firebaserules.googleapis.com/v1/${rel.rulesetName}`, null, tok);
+    const live = rs.source.files[0].content.replace(/\r\n/g, '\n').trim();
+    const same = live === RULES.replace(/\r\n/g, '\n').trim();
+    console.log(same ? 'Live rules match firestore.rules' : 'LIVE RULES DIFFER from firestore.rules (run: firebase deploy --only firestore:rules)');
+    if (!same) failed++;
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e.message);
+  process.exit(2);
+});
