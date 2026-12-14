@@ -686,6 +686,16 @@ t('student cannot create own attendance month', 's1', 'create', `schools/${S}/st
 t('student cannot delete own attendance month', 's1', 'delete', `schools/${S}/studentAttendance/s1_2026-12`, 'DENY');
 t('student cannot change class daily attendance', 's1', 'update', `schools/${S}/attendance/${C8}_2026-12-07`, 'DENY', merged(`schools/${S}/attendance/${C8}_2026-12-07`, { present: { s1: true, s2: true } }));
 
+
+// Student point 4: events and exam planner (read-only for students)
+const E1s = `schools/${S}/events/e1`;
+t('student cannot add an exam', 's2', 'create', `schools/${S}/events/e9`, 'DENY', { ...ev, audience: C9, createdBy: 's2' });
+t('student cannot edit own class exam', 's2', 'update', E1s, 'DENY', { ...merged(E1s, { date: '2027-01-30' }), createdAt: NOW, updatedAt: NOW });
+t('student cannot delete own class exam', 's2', 'delete', E1s, 'DENY');
+t('student cannot edit a whole-school event', 's1', 'update', `schools/${S}/events/e2`, 'DENY', { ...merged(`schools/${S}/events/e2`, { title: 'Holiday' }), createdAt: NOW, updatedAt: NOW });
+t('student of another school cannot see the event', 'x1', 'get', `schools/${S}/events/e2`, 'DENY');
+t('signed-out visitor cannot see events', null, 'get', `schools/${S}/events/e2`, 'DENY');
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
