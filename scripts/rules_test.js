@@ -696,6 +696,20 @@ t('student cannot edit a whole-school event', 's1', 'update', `schools/${S}/even
 t('student of another school cannot see the event', 'x1', 'get', `schools/${S}/events/e2`, 'DENY');
 t('signed-out visitor cannot see events', null, 'get', `schools/${S}/events/e2`, 'DENY');
 
+
+// Student point 5: focus timer and real badges (badges are worked out from real records, never saved)
+const FS9 = `schools/${S}/focusSessions/fs9`;
+const f25 = { ...focus, classId: C8 };
+t('focus session of 15 minutes saved', 's1', 'create', FS9, 'ALLOW', { ...f25, minutes: 15 });
+t('focus session of 45 minutes saved', 's1', 'create', FS9, 'ALLOW', { ...f25, minutes: 45 });
+t('focus session must be 15, 25 or 45 minutes', 's1', 'create', FS9, 'DENY', { ...f25, minutes: 600 });
+t('focus session cannot be 0 minutes', 's1', 'create', FS9, 'DENY', { ...f25, minutes: 0 });
+t('focus session time must be the server time', 's1', 'create', FS9, 'DENY', { ...f25, at: '2026-12-01T00:00:00Z' });
+t('focus session cannot carry extra fields', 's1', 'create', FS9, 'DENY', { ...f25, badge: 'Champion' });
+t('student cannot delete own focus session', 's1', 'delete', `schools/${S}/focusSessions/fs3`, 'DENY');
+t('student cannot save a badge', 's1', 'create', `schools/${S}/badges/b9`, 'DENY', { studentUid: 's1', kind: 'star', text: 'Top' });
+t('student cannot add badges to own profile', 's1', 'update', 'users/s1', 'DENY', merged('users/s1', { badges: ['Top'] }));
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
