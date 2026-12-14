@@ -134,6 +134,14 @@ class AuthService {
 
   static Future<void> sendReset(String email) => _auth.sendPasswordResetEmail(email: email.trim());
 
+  /// Checks the signed-in person's own password again (used to open private pages such as payroll).
+  /// Throws when the password is wrong.
+  static Future<void> confirmPassword(String password) async {
+    final u = _auth.currentUser;
+    if (u == null || u.email == null) throw StateError('Not signed in');
+    await u.reauthenticateWithCredential(EmailAuthProvider.credential(email: u.email!, password: password));
+  }
+
   /// Loads the profile for a signed-in user. Returns null when the account has no profile yet.
   static Future<Profile?> loadProfile(User u) async {
     final snap = await db.collection('users').doc(u.uid).get();

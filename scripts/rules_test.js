@@ -24,7 +24,7 @@ const db = {
   'users/owner': { role: 'superadmin' },
   'users/admin1': { role: 'schoolAdmin', schoolId: S },
   'users/admin2': { role: 'schoolAdmin', schoolId: 'sch2' },
-  'users/t1': { role: 'teacher', schoolId: S, classes: [C8], classTeacherOf: C8 },
+  'users/t1': { role: 'teacher', schoolId: S, classes: [C8], classTeacherOf: C8, name: 'T1' },
   'users/t3': { role: 'teacher', schoolId: S, classes: [], classTeacherOf: C8, classTeacherOfAll: [C8, C9] },
   'users/t2': { role: 'teacher', schoolId: S, classes: [C9], classTeacherOf: C9 },
   'users/p1': { role: 'parent', schoolId: S, childUids: ['s1'], classIds: [C8] },
@@ -33,6 +33,12 @@ const db = {
   'users/x1': { role: 'student', schoolId: 'sch2', classId: C8, name: 'Outsider' },
   'users/s2': { role: 'student', schoolId: S, classId: C9, parentUid: 'p2', name: 'Ravi' },
   [`schools/${S}`]: { name: 'ABC' },
+  [`schools/${S}/staff/o1`]: { name: 'Front office', job: 'Office', phone: '' },
+  [`schools/${S}/staffAttendance/2026-12-13`]: { date: '2026-12-13', present: { t1: true, o1: false }, markedBy: 'admin1' },
+  [`schools/${S}/staffLeave/sl1`]: { staffUid: 't1', staffName: 'T1', from: '2026-12-20', to: '2026-12-21', days: 2, reason: 'Wedding', status: 'pending' },
+  [`schools/${S}/staffLeave/sl2`]: { staffUid: 't1', staffName: 'T1', from: '2026-12-01', to: '2026-12-01', days: 1, reason: 'Fever', status: 'approved', decidedBy: 'admin1' },
+  [`schools/${S}/salaries/t1`]: { name: 'T1', monthly: 40000, updatedBy: 'admin1' },
+  [`schools/${S}/salaryPayments/2026-11_t1`]: { staffId: 't1', name: 'T1', month: '2026-11', amount: 40000, recordedBy: 'admin1' },
   [`schools/${S}/members/t1`]: { role: 'teacher', name: 'T1' },
   'parents/p1': { schoolId: S, email: 'p1@example.com', childUids: ['s1'] },
   [`schools/${S}/classes/${C8}`]: { classTeacherUid: 't1', studentUids: ['s1'] },
@@ -837,6 +843,83 @@ t('admin of another school cannot read this school', 'admin2', 'get', `schools/$
 t('owner reads any school', 'owner', 'get', `schools/${S}`, 'ALLOW');
 t('owner changes the school record', 'owner', 'update', `schools/${S}`, 'ALLOW', { name: 'ABC School' });
 t('unknown collections are closed', 'admin1', 'create', `schools/${S}/secrets/x`, 'DENY', { a: 1 });
+
+
+// Admin staff screens: staff, staff attendance, staff leave and payroll
+const OF = `schools/${S}/staff/o1`;
+const office = { name: 'Driver Raju', job: 'Driver', phone: '9000000001', createdAt: NOW, updatedAt: NOW };
+t('admin adds office staff', 'admin1', 'create', `schools/${S}/staff/o2`, 'ALLOW', office);
+t('office staff needs a name', 'admin1', 'create', `schools/${S}/staff/o2`, 'DENY', { ...office, name: '' });
+t('office staff cannot carry a salary field', 'admin1', 'create', `schools/${S}/staff/o2`, 'DENY', { ...office, salary: 9000 });
+t('admin edits office staff', 'admin1', 'update', OF, 'ALLOW', { ...office, name: 'Front desk' });
+t('admin removes office staff', 'admin1', 'delete', OF, 'ALLOW');
+t('admin reads office staff', 'admin1', 'get', OF, 'ALLOW');
+t('admin of another school cannot read office staff', 'admin2', 'get', OF, 'DENY');
+t('teacher cannot read office staff', 't1', 'get', OF, 'DENY');
+t('teacher cannot add office staff', 't1', 'create', `schools/${S}/staff/o2`, 'DENY', office);
+
+const SAD = `schools/${S}/staffAttendance/2026-12-13`;
+const reg = { date: '2026-12-13', present: { t1: true, o1: true }, markedBy: 'admin1', updatedAt: NOW };
+t('admin saves staff attendance', 'admin1', 'update', SAD, 'ALLOW', reg);
+t('staff register date must match the day', 'admin1', 'update', SAD, 'DENY', { ...reg, date: '2026-12-14' });
+t('staff register must be saved under own name', 'admin1', 'update', SAD, 'DENY', { ...reg, markedBy: 't1' });
+t('staff register day must be a real date', 'admin1', 'create', `schools/${S}/staffAttendance/today`, 'DENY', { ...reg, date: 'today' });
+t('admin reads staff attendance', 'admin1', 'get', SAD, 'ALLOW');
+t('teacher cannot read staff attendance', 't1', 'get', SAD, 'DENY');
+t('teacher cannot mark self present', 't1', 'update', SAD, 'DENY', { ...reg, markedBy: 't1' });
+t('admin of another school cannot read staff attendance', 'admin2', 'get', SAD, 'DENY');
+
+const SL = `schools/${S}/staffLeave/sl1`;
+const sleave = { staffUid: 't1', staffName: 'T1', from: '2027-01-05', to: '2027-01-06', days: 2, reason: 'Family function', status: 'pending', createdAt: NOW, updatedAt: NOW };
+t('teacher asks for own leave', 't1', 'create', `schools/${S}/staffLeave/sl9`, 'ALLOW', sleave);
+t('teacher cannot ask leave for another teacher', 't2', 'create', `schools/${S}/staffLeave/sl9`, 'DENY', { ...sleave, staffUid: 't1' });
+t('leave must be under own name', 't1', 'create', `schools/${S}/staffLeave/sl9`, 'DENY', { ...sleave, staffName: 'Someone' });
+t('teacher cannot send an approved leave', 't1', 'create', `schools/${S}/staffLeave/sl9`, 'DENY', { ...sleave, status: 'approved' });
+t('leave cannot end before it starts', 't1', 'create', `schools/${S}/staffLeave/sl9`, 'DENY', { ...sleave, from: '2027-01-06', to: '2027-01-05' });
+t('leave cannot be over 60 days', 't1', 'create', `schools/${S}/staffLeave/sl9`, 'DENY', { ...sleave, days: 90 });
+t('leave needs a reason', 't1', 'create', `schools/${S}/staffLeave/sl9`, 'DENY', { ...sleave, reason: '' });
+t('parent cannot ask for staff leave', 'p1', 'create', `schools/${S}/staffLeave/sl9`, 'DENY', { ...sleave, staffUid: 'p1' });
+t('student cannot ask for staff leave', 's1', 'create', `schools/${S}/staffLeave/sl9`, 'DENY', { ...sleave, staffUid: 's1' });
+t('teacher reads own leave', 't1', 'get', SL, 'ALLOW');
+t('other teacher cannot read the leave', 't2', 'get', SL, 'DENY');
+t('teacher cancels own pending leave', 't1', 'update', SL, 'ALLOW', merged(SL, { status: 'cancelled', updatedAt: NOW }));
+t('teacher cannot approve own leave', 't1', 'update', SL, 'DENY', merged(SL, { status: 'approved', decidedBy: 't1', updatedAt: NOW }));
+t('teacher cannot change leave dates', 't1', 'update', SL, 'DENY', merged(SL, { status: 'cancelled', to: '2026-12-31', updatedAt: NOW }));
+t('admin reads staff leave', 'admin1', 'get', SL, 'ALLOW');
+const sdecide = merged(SL, { status: 'approved', decidedBy: 'admin1', decidedByName: 'A', decidedAt: NOW, adminNote: 'Enjoy', updatedAt: NOW });
+t('admin approves staff leave', 'admin1', 'update', SL, 'ALLOW', sdecide);
+t('admin rejects staff leave', 'admin1', 'update', SL, 'ALLOW', { ...sdecide, status: 'rejected' });
+t('admin cannot change leave days when deciding', 'admin1', 'update', SL, 'DENY', { ...sdecide, days: 1 });
+t('admin decision must be under own name', 'admin1', 'update', SL, 'DENY', { ...sdecide, decidedBy: 't1' });
+t('decided staff leave cannot be decided again', 'admin1', 'update', `schools/${S}/staffLeave/sl2`, 'DENY', merged(`schools/${S}/staffLeave/sl2`, { status: 'rejected', decidedBy: 'admin1' }));
+t('teacher cannot cancel decided leave', 't1', 'update', `schools/${S}/staffLeave/sl2`, 'DENY', merged(`schools/${S}/staffLeave/sl2`, { status: 'cancelled' }));
+t('admin of another school cannot decide the leave', 'admin2', 'update', SL, 'DENY', { ...sdecide, decidedBy: 'admin2' });
+t('teacher cannot delete own leave', 't1', 'delete', SL, 'DENY');
+
+const SAL = `schools/${S}/salaries/t1`;
+const salary = { name: 'T1', monthly: 42000, updatedBy: 'admin1', updatedAt: NOW };
+t('admin sets a salary', 'admin1', 'update', SAL, 'ALLOW', salary);
+t('salary must be a whole number', 'admin1', 'update', SAL, 'DENY', { ...salary, monthly: 42000.5 });
+t('salary cannot be below 0', 'admin1', 'update', SAL, 'DENY', { ...salary, monthly: -1 });
+t('salary must be set under own name', 'admin1', 'update', SAL, 'DENY', { ...salary, updatedBy: 't1' });
+t('admin reads salaries', 'admin1', 'get', SAL, 'ALLOW');
+t('teacher cannot read own salary record', 't1', 'get', SAL, 'DENY');
+t('teacher cannot raise own salary', 't1', 'update', SAL, 'DENY', { ...salary, monthly: 99000, updatedBy: 't1' });
+t('parent cannot read salaries', 'p1', 'get', SAL, 'DENY');
+t('admin of another school cannot read salaries', 'admin2', 'get', SAL, 'DENY');
+
+const PAY = (id) => `schools/${S}/salaryPayments/${id}`;
+const spay = { staffId: 't1', name: 'T1', month: '2026-12', amount: 42000, paidAt: NOW, recordedBy: 'admin1' };
+t('admin marks a salary paid', 'admin1', 'create', PAY('2026-12_t1'), 'ALLOW', spay);
+t('salary payment id must match month and person', 'admin1', 'create', PAY('2026-12_t2'), 'DENY', spay);
+t('salary payment month must be real', 'admin1', 'create', PAY('Dec_t1'), 'DENY', { ...spay, month: 'Dec' });
+t('salary payment must be above 0', 'admin1', 'create', PAY('2026-12_t1'), 'DENY', { ...spay, amount: 0 });
+t('salary payment time must be the server time', 'admin1', 'create', PAY('2026-12_t1'), 'DENY', { ...spay, paidAt: '2026-12-01T00:00:00Z' });
+t('salary payment must be under own name', 'admin1', 'create', PAY('2026-12_t1'), 'DENY', { ...spay, recordedBy: 't1' });
+t('salary payment cannot be edited', 'admin1', 'update', PAY('2026-11_t1'), 'DENY', merged(PAY('2026-11_t1'), { amount: 1 }));
+t('admin undoes a mistaken salary payment', 'admin1', 'delete', PAY('2026-11_t1'), 'ALLOW');
+t('teacher cannot read salary payments', 't1', 'get', PAY('2026-11_t1'), 'DENY');
+t('teacher cannot mark own salary paid', 't1', 'create', PAY('2026-12_t1'), 'DENY', { ...spay, recordedBy: 't1' });
 
 // ---------------------------------------------------------------- run
 function token() {

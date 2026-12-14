@@ -375,6 +375,82 @@ service cloud.firestore {
           (isTeacherIn(schoolId) && resource.data.teacherUid == request.auth.uid);
       }
 
+      // ---- Staff, staff attendance, staff leave and payroll ----
+      // Only the school admin (or the owner) reads or changes these, except that a teacher asks for,
+      // reads and cancels their own leave. Salaries are never visible to teachers, parents or students.
+
+      // staff/{id}: office staff without a login (front office, drivers...). Teachers come from members/.
+      match /staff/{staffId} {
+        allow read, delete: if isOwner() || isAdminOf(schoolId);
+        allow create, update: if (isOwner() || isAdminOf(schoolId)) &&
+          request.resource.data.keys().hasOnly(['name', 'job', 'phone', 'createdAt', 'updatedAt']) &&
+          request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100 &&
+          request.resource.data.job is string && request.resource.data.job.size() <= 60 &&
+          request.resource.data.phone is string && request.resource.data.phone.size() <= 20;
+      }
+
+      // staffAttendance/{yyyy-MM-dd}: the day's register, staff id -> present.
+      match /staffAttendance/{day} {
+        allow read, delete: if isOwner() || isAdminOf(schoolId);
+        allow create, update: if (isOwner() || isAdminOf(schoolId)) &&
+          day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          request.resource.data.keys().hasOnly(['date', 'present', 'markedBy', 'updatedAt']) &&
+          request.resource.data.date == day &&
+          request.resource.data.present is map &&
+          request.resource.data.markedBy == request.auth.uid;
+      }
+
+      // staffLeave/{id}: a teacher asks for their own leave; the admin approves or rejects a pending one;
+      // the teacher may cancel it while it is pending.
+      match /staffLeave/{leaveId} {
+        allow read: if isOwner() || isAdminOf(schoolId) ||
+          (isTeacherIn(schoolId) && resource.data.staffUid == request.auth.uid);
+        allow create: if isTeacherIn(schoolId) &&
+          request.resource.data.keys().hasOnly(['staffUid', 'staffName', 'from', 'to', 'days', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+          request.resource.data.staffUid == request.auth.uid &&
+          request.resource.data.staffName == myProfile().name &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.from is string && request.resource.data.from.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          request.resource.data.to is string && request.resource.data.to.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          request.resource.data.from <= request.resource.data.to &&
+          request.resource.data.days is int && request.resource.data.days >= 1 && request.resource.data.days <= 60 &&
+          request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 500;
+        allow update: if resource.data.status == 'pending' && (
+          ((isOwner() || isAdminOf(schoolId)) &&
+           request.resource.data.status in ['approved', 'rejected'] &&
+           request.resource.data.decidedBy == request.auth.uid &&
+           request.resource.data.get('adminNote', '') is string && request.resource.data.get('adminNote', '').size() <= 300 &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'adminNote', 'updatedAt'])) ||
+          (isTeacherIn(schoolId) && resource.data.staffUid == request.auth.uid &&
+           request.resource.data.status == 'cancelled' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])));
+        allow delete: if isOwner() || isAdminOf(schoolId);
+      }
+
+      // salaries/{staffId}: a person's monthly salary in whole rupees.
+      match /salaries/{staffId} {
+        allow read, delete: if isOwner() || isAdminOf(schoolId);
+        allow create, update: if (isOwner() || isAdminOf(schoolId)) &&
+          request.resource.data.keys().hasOnly(['name', 'monthly', 'updatedBy', 'updatedAt']) &&
+          request.resource.data.name is string && request.resource.data.name.size() <= 100 &&
+          request.resource.data.monthly is int && request.resource.data.monthly >= 0 && request.resource.data.monthly <= 10000000 &&
+          request.resource.data.updatedBy == request.auth.uid;
+      }
+
+      // salaryPayments/{yyyy-MM}_{staffId}: a month's salary marked paid. Never edited; removed only if entered by mistake.
+      match /salaryPayments/{payId} {
+        allow read, delete: if isOwner() || isAdminOf(schoolId);
+        allow create: if (isOwner() || isAdminOf(schoolId)) &&
+          request.resource.data.keys().hasOnly(['staffId', 'name', 'month', 'amount', 'paidAt', 'recordedBy']) &&
+          request.resource.data.month is string && request.resource.data.month.matches('[0-9]{4}-[0-9]{2}') &&
+          payId == request.resource.data.month + '_' + request.resource.data.staffId &&
+          request.resource.data.amount is int && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000 &&
+          request.resource.data.paidAt == request.time &&
+          request.resource.data.recordedBy == request.auth.uid;
+        allow update: if false;
+      }
+
       // ---- Parent-teacher meetings ----
 
       function meetingAfter(id) {

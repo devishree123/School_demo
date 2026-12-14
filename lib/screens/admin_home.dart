@@ -1,13 +1,13 @@
 ﻿import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart';
 import '../services/auth_service.dart';
 import '../services/bus_service.dart';
 import '../services/class_setup_service.dart';
 import '../services/event_service.dart';
 import '../services/fee_service.dart';
 import '../services/parent_link_service.dart';
+import '../services/staff_service.dart';
 import '../services/activity_log.dart';
 import '../services/teacher_review_service.dart';
 import '../services/timetable_service.dart';
@@ -15,6 +15,8 @@ import '../theme.dart';
 import '../widgets/events_view.dart';
 import '../widgets/motion.dart';
 import 'activity_screen.dart';
+
+part 'admin_staff.dart';
 
 const _pad = EdgeInsets.fromLTRB(16, 12, 16, 24);
 
@@ -43,28 +45,6 @@ const _sections = <_Section>[
   _Section('Events & exams', Icons.event_note_rounded),
   _Section('Fees', Icons.currency_rupee_rounded),
   _Section('Buses', Icons.directions_bus_rounded),
-];
-
-// ----- Sample staff data -----
-const staffList = [
-  ['Ms. Anita', 'English', 'Teacher'],
-  ['Mr. Kumar', 'Science', 'Teacher'],
-  ['Mr. Ravi', 'Maths', 'Teacher'],
-  ['Front office', 'Admin', 'Staff'],
-];
-
-final Map<String, bool> staffPresentToday = {
-  'Ms. Anita': true,
-  'Mr. Kumar': true,
-  'Mr. Ravi': false,
-  'Front office': true,
-};
-
-const monthlyPayroll = [
-  ['Ms. Anita', '48,000'],
-  ['Mr. Kumar', '52,000'],
-  ['Mr. Ravi', '50,000'],
-  ['Front office', '28,000'],
 ];
 
 class AdminHome extends StatefulWidget {
@@ -113,7 +93,6 @@ class _AdminHomeState extends State<AdminHome> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 800;
-    final pending = leaveRequests.where((l) => l.status == 'Pending').length;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -134,10 +113,12 @@ class _AdminHomeState extends State<AdminHome> {
         child: Column(
           children: [
             Builder(
-              builder: (ctx) => _TopBar(
-                badgeCount: pending,
-                onBell: () => _go(5),
-                onMenu: wide ? null : () => Scaffold.of(ctx).openDrawer(),
+              builder: (ctx) => _LeaveBadge(
+                builder: (pending) => _TopBar(
+                  badgeCount: pending,
+                  onBell: () => _go(5),
+                  onMenu: wide ? null : () => Scaffold.of(ctx).openDrawer(),
+                ),
               ),
             ),
             Expanded(
@@ -341,12 +322,6 @@ class _Pill extends StatelessWidget {
   }
 }
 
-Color _leaveColor(String status) => switch (status) {
-      'Approved' => const Color(0xFF16A34A),
-      'Rejected' => const Color(0xFFDC2626),
-      _ => const Color(0xFFF59E0B),
-    };
-
 // ------------------------------------------------------------ HOME
 
 class _AdminDashboard extends StatelessWidget {
@@ -356,10 +331,6 @@ class _AdminDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final present = staffPresentToday.values.where((v) => v).length;
-    final leavePending = leaveRequests.where((l) => l.status == 'Pending').length;
-    final payroll = monthlyPayroll.fold<int>(0, (a, p) => a + int.parse(p[1].replaceAll(',', '')));
-
     return ListView(
       padding: _pad,
       children: [
@@ -408,11 +379,11 @@ class _AdminDashboard extends StatelessWidget {
             _stat(Icons.school_rounded, const Color(0xFF2563EB),
                 const _LiveStudentCount(), 'Students studying', 0),
             _stat(Icons.groups_rounded, const Color(0xFF0891B2),
-                CountUp(value: present.toDouble(), format: (v) => '${v.round()}/${staffPresentToday.length}', style: _statStyle), 'Staff present today', 0),
+                const _StaffPresentStat(style: _statStyle), 'Staff present today', 0),
             _stat(Icons.event_busy_rounded, const Color(0xFFF59E0B),
-                CountUp(value: leavePending.toDouble(), format: (v) => '${v.round()}', style: _statStyle), 'Leave requests pending', 80),
+                const _LeavePendingStat(style: _statStyle), 'Leave requests pending', 80),
             _stat(Icons.payments_rounded, const Color(0xFF16A34A),
-                CountUp(value: payroll.toDouble(), format: (v) => 'â‚¹${v.round()}', style: _statStyle), 'Payroll this month', 160),
+                const _PayrollStat(style: _statStyle), 'Payroll this month', 160),
             _stat(Icons.star_rounded, const Color(0xFF7C3AED),
                 const _ReviewsWaiting(style: _statStyle), 'Reviews to check', 240),
           ],
@@ -1198,284 +1169,6 @@ class _PeoplePageState extends State<_PeoplePage> {
           ],
         );
       },
-    );
-  }
-}
-
-// ------------------------------------------------------------ STAFF
-
-class _StaffPage extends StatelessWidget {
-  const _StaffPage();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Staff', sub: 'All teaching and office staff'),
-        ...List.generate(staffList.length, (i) {
-          final s = staffList[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: Colors.white,
-                    child: Text(s[0].substring(0, 1), style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w800)),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(s[0], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
-                        Text('${s[1]} Â· ${s[2]}', style: const TextStyle(color: AppColors.muted)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
-}
-
-// ------------------------------------------------------------ STAFF ATTENDANCE
-
-class _StaffAttendancePage extends StatefulWidget {
-  const _StaffAttendancePage();
-
-  @override
-  State<_StaffAttendancePage> createState() => _StaffAttendancePageState();
-}
-
-class _StaffAttendancePageState extends State<_StaffAttendancePage> {
-  @override
-  Widget build(BuildContext context) {
-    final present = staffPresentToday.values.where((v) => v).length;
-    final names = staffPresentToday.keys.toList();
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Staff attendance', sub: 'Mark who is in today'),
-        _Card(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              Column(children: [
-                Text('$present', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.teal)),
-                const Text('Present', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-              ]),
-              Column(children: [
-                Text('${names.length - present}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.danger)),
-                const Text('Absent', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-              ]),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        ...List.generate(names.length, (i) {
-          final name = names[i];
-          final here = staffPresentToday[name]!;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-                activeThumbColor: AppColors.teal,
-                title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
-                subtitle: Text(here ? 'Present' : 'Absent', style: TextStyle(color: here ? AppColors.teal : AppColors.danger)),
-                value: here,
-                onChanged: (v) => setState(() => staffPresentToday[name] = v),
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
-}
-
-// ------------------------------------------------------------ LEAVE APPROVALS
-
-class _LeavePage extends StatefulWidget {
-  const _LeavePage();
-
-  @override
-  State<_LeavePage> createState() => _LeavePageState();
-}
-
-class _LeavePageState extends State<_LeavePage> {
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Leave approvals', sub: 'Approve or reject staff leave'),
-        ...List.generate(leaveRequests.length, (i) {
-          final l = leaveRequests[i];
-          final pending = l.status == 'Pending';
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
-                      _Pill(l.status, _leaveColor(l.status)),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text('${l.days} day(s) Â· ${l.reason}', style: const TextStyle(color: AppColors.muted)),
-                  if (pending) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        OutlinedButton(
-                          onPressed: () => setState(() => l.status = 'Rejected'),
-                          child: const Text('Reject'),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: () => setState(() => l.status = 'Approved'),
-                          child: const Text('Approve'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
-}
-
-// ------------------------------------------------------------ PAYROLL
-
-const _payrollPin = '1234'; // demo PIN
-
-/// Payroll opens only after the 4 digit PIN. It locks again each time you leave the page.
-class _PayrollPage extends StatefulWidget {
-  const _PayrollPage();
-
-  @override
-  State<_PayrollPage> createState() => _PayrollPageState();
-}
-
-class _PayrollPageState extends State<_PayrollPage> {
-  final _pin = TextEditingController();
-  bool _open = false;
-  bool _wrong = false;
-
-  void _check() {
-    if (_pin.text == _payrollPin) {
-      setState(() {
-        _open = true;
-        _wrong = false;
-      });
-    } else {
-      setState(() => _wrong = true);
-      _pin.clear();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pin.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_open) return const _PayrollContent();
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Payroll', sub: 'Enter the 4 digit PIN to view salaries'),
-        _Card(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Icon(Icons.lock_rounded, color: AppColors.navy, size: 40),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _pin,
-                obscureText: true,
-                keyboardType: TextInputType.number,
-                maxLength: 4,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 24, letterSpacing: 12),
-                decoration: InputDecoration(
-                  counterText: '',
-                  hintText: 'â€¢â€¢â€¢â€¢',
-                  errorText: _wrong ? 'Wrong PIN. Try again.' : null,
-                ),
-                onChanged: (v) {
-                  if (v.length == 4) _check();
-                },
-                onSubmitted: (_) => _check(),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: _check, child: const Text('Unlock')),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PayrollContent extends StatelessWidget {
-  const _PayrollContent();
-
-  @override
-  Widget build(BuildContext context) {
-    final total = monthlyPayroll.fold<int>(0, (a, p) => a + int.parse(p[1].replaceAll(',', '')));
-    return ListView(
-      padding: _pad,
-      children: [
-        const _Title('Payroll', sub: 'Monthly salary (sample)'),
-        _Card(
-          child: Row(
-            children: [
-              const Icon(Icons.account_balance_wallet_rounded, color: AppColors.teal, size: 30),
-              const SizedBox(width: 12),
-              Expanded(child: Text('Total this month', style: const TextStyle(color: AppColors.muted))),
-              Text('â‚¹$total', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.navy)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        ...List.generate(monthlyPayroll.length, (i) {
-          final p = monthlyPayroll[i];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Card(
-              delayMs: i * 70,
-              child: Row(
-                children: [
-                  Expanded(child: Text(p[0], style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
-                  Text('â‚¹${p[1]}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.teal)),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
     );
   }
 }

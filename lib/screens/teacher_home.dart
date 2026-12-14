@@ -17,6 +17,7 @@ import '../services/marks_service.dart';
 import '../services/meeting_service.dart';
 import '../services/quiz_service.dart';
 import '../services/review_service.dart';
+import '../services/staff_service.dart';
 import '../services/teacher_review_service.dart';
 import '../services/timetable_service.dart';
 import '../theme.dart';
@@ -56,6 +57,7 @@ const _sections = <_Section>[
   _Section('Bus trip', Icons.directions_bus_rounded),
   _Section('Online tests', Icons.quiz_outlined),
   _Section('Feedback from students', Icons.reviews_outlined),
+  _Section('My leave', Icons.flight_takeoff_rounded),
 ];
 
 // ----- Sample class data (replace with the real backend) -----
@@ -152,6 +154,8 @@ class _TeacherHomeState extends State<TeacherHome> {
         return const _QuizzesPage();
       case 14:
         return const _FeedbackPage();
+      case 15:
+        return const _MyLeavePage();
       default:
         return const _MessageParentsPage();
     }
@@ -3437,6 +3441,178 @@ class _FeedbackPageState extends State<_FeedbackPage> {
                 );
               },
             ),
+        ],
+      );
+}
+
+// ------------------------------------------------------------ MY LEAVE (the teacher's own leave, approved by the admin)
+
+class _MyLeavePage extends StatefulWidget {
+  const _MyLeavePage();
+
+  @override
+  State<_MyLeavePage> createState() => _MyLeavePageState();
+}
+
+class _MyLeavePageState extends State<_MyLeavePage> {
+  final _school = AuthService.profile!.schoolId!;
+  late final _mine = StaffService.watchMyLeave(_school);
+  final _reason = TextEditingController();
+  DateTime? _from;
+  DateTime? _to;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(bool from) async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: (from ? _from : _to) ?? _from ?? now,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: DateTime(now.year + 1, now.month, now.day),
+    );
+    if (d == null) return;
+    setState(() {
+      if (from) {
+        _from = d;
+        if (_to == null || _to!.isBefore(d)) _to = d;
+      } else {
+        _to = d;
+      }
+    });
+  }
+
+  Future<void> _send() async {
+    if (_from == null || _to == null) {
+      _demo(context, 'Pick the first and last day.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await StaffService.requestLeave(_school, from: _from!, to: _to!, reason: _reason.text);
+      ActivityLog.log('Asked for staff leave', detail: '${StaffService.dateKey(_from!)} to ${StaffService.dateKey(_to!)}');
+      _reason.clear();
+      setState(() {
+        _from = null;
+        _to = null;
+      });
+      if (mounted) _demo(context, 'Leave request sent to the school admin.');
+    } catch (e) {
+      if (mounted) _demo(context, e is ArgumentError ? '${e.message}' : AuthService.friendly(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _cancel(StaffLeave l) async {
+    try {
+      await StaffService.cancelLeave(_school, l.id);
+      ActivityLog.log('Cancelled staff leave', detail: '${l.from} to ${l.to}');
+    } catch (e) {
+      if (mounted) _demo(context, AuthService.friendly(e));
+    }
+  }
+
+  static Color _color(String status) => switch (status) {
+        StaffService.approved => AppColors.teal,
+        StaffService.rejected => AppColors.danger,
+        StaffService.cancelled => AppColors.muted,
+        _ => const Color(0xFFF59E0B),
+      };
+
+  static String _label(String status) => switch (status) {
+        StaffService.approved => 'Approved',
+        StaffService.rejected => 'Rejected',
+        StaffService.cancelled => 'Cancelled',
+        _ => 'Waiting',
+      };
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: _pad,
+        children: [
+          const _Title('My leave', sub: 'Ask the school admin for leave'),
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _pick(true),
+                        icon: const Icon(Icons.event_rounded),
+                        label: Text(_from == null ? 'From' : 'From ${StaffService.dateKey(_from!)}'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _pick(false),
+                        icon: const Icon(Icons.event_rounded),
+                        label: Text(_to == null ? 'To' : 'To ${StaffService.dateKey(_to!)}'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Reason'), maxLength: 500, maxLines: 2),
+                FilledButton.icon(
+                  onPressed: _busy ? null : _send,
+                  icon: const Icon(Icons.send_rounded),
+                  label: Text(_busy ? 'Sending...' : 'Send request'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          StreamBuilder<List<StaffLeave>>(
+            stream: _mine,
+            builder: (context, snap) {
+              if (snap.hasError) return _Card(child: Text('Could not load your requests: ${AuthService.friendly(snap.error!)}'));
+              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              final list = snap.data!;
+              if (list.isEmpty) return const _Card(child: Text('No leave requests yet.'));
+              return Column(
+                children: [
+                  for (final l in list)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _Card(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('${l.from} to ${l.to} \u00B7 ${l.days} day${l.days == 1 ? '' : 's'}',
+                                      style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                  Text(l.reason, style: const TextStyle(color: AppColors.muted)),
+                                  if (l.decidedByName.isNotEmpty)
+                                    Text('${_label(l.status)} by ${l.decidedByName}${l.adminNote.isEmpty ? '' : ': ${l.adminNote}'}',
+                                        style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                            Chip(
+                              label: Text(_label(l.status)),
+                              labelStyle: TextStyle(color: _color(l.status), fontWeight: FontWeight.w700),
+                            ),
+                            if (l.status == StaffService.pending)
+                              IconButton(tooltip: 'Cancel request', icon: const Icon(Icons.close), onPressed: () => _cancel(l)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ],
       );
 }
