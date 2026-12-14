@@ -567,6 +567,21 @@ t('teacher cannot delete own feedback', 't1', 'delete', TF, 'DENY');
 t('teacher cannot read who wrote the feedback', 't1', 'get', TR, 'DENY');
 t('parent cannot read teacher feedback', 'p1', 'get', TF, 'DENY');
 
+
+// Teacher point 5: my classes, with each student's profile and focus time (read-only)
+t('teacher reads own class list', 't1', 'get', `schools/${S}/classes/${C8}`, 'ALLOW');
+t('teacher cannot add a child to the class', 't1', 'update', `schools/${S}/classes/${C8}`, 'DENY', merged(`schools/${S}/classes/${C8}`, { studentUids: ['s1', 's2'] }));
+t('teacher cannot change a student profile', 't1', 'update', 'users/s1', 'DENY', merged('users/s1', { name: 'Changed' }));
+t('teacher cannot move a student to another class', 't1', 'update', 'users/s1', 'DENY', merged('users/s1', { classId: C9 }));
+t('teacher cannot delete a student', 't1', 'delete', 'users/s1', 'DENY');
+t('teacher cannot create a student', 't1', 'create', 'users/s9', 'DENY', { role: 'student', schoolId: S, classId: C8, name: 'New' });
+t('teacher cannot read a parent profile', 't1', 'get', 'users/p1', 'DENY');
+t('teacher cannot read the admin profile', 't1', 'get', 'users/admin1', 'DENY');
+t('teacher cannot read a student of another school', 't1', 'get', 'users/x1', 'DENY');
+t('teacher cannot read student login records', 't1', 'get', `schools/${S}/members/s1`, 'DENY');
+t('teacher cannot change focus time', 't1', 'update', `schools/${S}/focusSessions/fs3`, 'DENY', merged(`schools/${S}/focusSessions/fs3`, { minutes: 5 }));
+t('teacher cannot delete focus time', 't1', 'delete', `schools/${S}/focusSessions/fs3`, 'DENY');
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
