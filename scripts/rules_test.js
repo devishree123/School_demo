@@ -479,6 +479,29 @@ t('teacher of class reads unpublished mark', 't1', 'get', M2, 'ALLOW');
 t('other teacher cannot read the mark', 't2', 'get', M2, 'DENY');
 t('teacher cannot enter a mark for a child of another class', 't1', 'create', `schools/${S}/marks/a1_s2`, 'DENY', { ...mk, studentUid: 's2' });
 
+
+// Teacher point 2: timetable editing, events and exams
+const TT8 = `schools/${S}/timetables/${C8}`;
+const tt = { days: { Monday: [{ time: '09:00', subject: 'Maths', teacherUid: 't1' }] }, updatedAt: NOW };
+t('class teacher edits own class timetable', 't1', 'update', TT8, 'ALLOW', tt);
+t('teacher of another class cannot edit the timetable', 't2', 'update', TT8, 'DENY', tt);
+t('parent cannot edit the timetable', 'p1', 'update', TT8, 'DENY', tt);
+t('teacher reads another class timetable', 't2', 'get', TT8, 'ALLOW');
+const E1 = `schools/${S}/events/e1`;
+const e1edit = { ...merged(E1, { title: 'Unit test 2', date: '2026-12-21' }), createdAt: NOW, updatedAt: NOW };
+t('teacher edits own exam', 't2', 'update', E1, 'ALLOW', e1edit);
+t('other teacher cannot edit the exam', 't1', 'update', E1, 'DENY', e1edit);
+t('teacher cannot move exam to another class', 't2', 'update', E1, 'DENY', { ...e1edit, audience: C8 });
+t('teacher cannot edit a whole-school event', 't1', 'update', `schools/${S}/events/e2`, 'DENY', { ...merged(`schools/${S}/events/e2`, { title: 'x' }), createdAt: NOW, updatedAt: NOW });
+t('teacher deletes own exam', 't2', 'delete', E1, 'ALLOW');
+t('other teacher cannot delete the exam', 't1', 'delete', E1, 'DENY');
+t('teacher cannot delete a whole-school event', 't1', 'delete', `schools/${S}/events/e2`, 'DENY');
+t('exam date must be a real date', 't1', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, date: 'tomorrow' });
+t('event kind must be event or exam', 't1', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, kind: 'party' });
+t('teacher cannot add an event as someone else', 't1', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, createdBy: 't2' });
+t('parent cannot add an event', 'p1', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, createdBy: 'p1' });
+t('class teacher of two classes adds exam for second class', 't3', 'create', `schools/${S}/events/e3`, 'ALLOW', { ...ev, audience: C9, createdBy: 't3' });
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
