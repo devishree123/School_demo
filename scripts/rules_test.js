@@ -670,6 +670,22 @@ t('student cannot read a teacher profile', 's1', 'get', 'users/t1', 'DENY');
 t('student cannot read the parent profile', 's1', 'get', 'users/p1', 'DENY');
 t('student cannot change own focus time', 's1', 'update', `schools/${S}/focusSessions/fs3`, 'DENY', merged(`schools/${S}/focusSessions/fs3`, { minutes: 600 }));
 
+
+// Student point 3: classes, homework, marks, timetable and attendance
+const HS = `schools/${S}/homeworkStatus/hw1_s1`;
+t('student unticks own homework', 's1', 'update', HS, 'ALLOW', { ...st, done: false, by: 's1' });
+t('student cannot tick in someone else name', 's1', 'update', HS, 'DENY', { ...st, by: 'p1' });
+t('done status must be yes or no', 's1', 'update', HS, 'DENY', { ...st, done: 'maybe', by: 's1' });
+t('student cannot delete own done status', 's1', 'delete', HS, 'DENY');
+t('student cannot delete homework', 's1', 'delete', `schools/${S}/homework/hw1`, 'DENY');
+t('student cannot create a test', 's1', 'create', `schools/${S}/assessments/a9`, 'DENY', { ...test, teacherUid: 's1' });
+t('student cannot give self a mark', 's1', 'create', `schools/${S}/marks/a2_s1x`, 'DENY', { ...mk, assessmentId: 'a2', teacherUid: 's1' });
+t('student cannot delete own mark', 's1', 'delete', `schools/${S}/marks/a1_s1`, 'DENY');
+t('student cannot delete the timetable', 's1', 'delete', `schools/${S}/timetables/${C8}`, 'DENY');
+t('student cannot create own attendance month', 's1', 'create', `schools/${S}/studentAttendance/s1_2027-01`, 'DENY', { ...sa, month: '2027-01' });
+t('student cannot delete own attendance month', 's1', 'delete', `schools/${S}/studentAttendance/s1_2026-12`, 'DENY');
+t('student cannot change class daily attendance', 's1', 'update', `schools/${S}/attendance/${C8}_2026-12-07`, 'DENY', merged(`schools/${S}/attendance/${C8}_2026-12-07`, { present: { s1: true, s2: true } }));
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
