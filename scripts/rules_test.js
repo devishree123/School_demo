@@ -722,6 +722,22 @@ t('student cannot delete the answer key', 's1', 'delete', K('q1'), 'DENY');
 t('student of another class cannot read the key', 's2', 'get', K('q1'), 'DENY');
 t('student of another school cannot read the test', 'x1', 'get', Q('q1'), 'DENY');
 
+
+// Student point 7: reviews of teachers, which the admin approves
+t('student reads own review', 's1', 'get', TR, 'ALLOW');
+t('review under another name refused', 's1', 'update', TR, 'DENY', { ...rev, studentName: 'Topper' });
+t('review time must be the server time', 's1', 'update', TR, 'DENY', { ...rev, createdAt: '2026-12-01T00:00:00Z' });
+t('review id must match student and teacher', 's1', 'create', `schools/${S}/teacherReviews/s1_t9`, 'DENY', rev);
+t('review text cannot be over 1000 letters', 's1', 'update', TR, 'DENY', { ...rev, text: 'x'.repeat(1001) });
+t('review cannot carry extra fields', 's1', 'update', TR, 'DENY', { ...rev, approvedBy: 'admin1' });
+t('admin rejects a review', 'admin1', 'update', TR, 'ALLOW', merged(TR, { status: 'rejected', decidedAt: NOW }));
+t('admin decision must be approve or reject', 'admin1', 'update', TR, 'DENY', merged(TR, { status: 'hidden', decidedAt: NOW }));
+t('admin decision time must be the server time', 'admin1', 'update', TR, 'DENY', merged(TR, { status: 'approved', decidedAt: '2026-12-01T00:00:00Z' }));
+t('admin of another school cannot read the review', 'admin2', 'get', TR, 'DENY');
+t('admin of another school cannot approve the review', 'admin2', 'update', TR, 'DENY', merged(TR, { status: 'approved', decidedAt: NOW }));
+t('parent cannot read the child review of a teacher', 'p1', 'get', TR, 'DENY');
+t('student cannot publish feedback to the teacher', 's1', 'create', `schools/${S}/teacherFeedback/s1_t9`, 'DENY', { ...fb, reviewId: 's1_t9' });
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
