@@ -33,6 +33,8 @@ const db = {
   'users/x1': { role: 'student', schoolId: 'sch2', classId: C8, name: 'Outsider' },
   'users/s2': { role: 'student', schoolId: S, classId: C9, parentUid: 'p2', name: 'Ravi' },
   [`schools/${S}`]: { name: 'ABC' },
+  [`schools/${S}/members/t1`]: { role: 'teacher', name: 'T1' },
+  'parents/p1': { schoolId: S, email: 'p1@example.com', childUids: ['s1'] },
   [`schools/${S}/classes/${C8}`]: { classTeacherUid: 't1', studentUids: ['s1'] },
   [`schools/${S}/classes/${C9}`]: { classTeacherUid: 't2', studentUids: ['s2'] },
   [`schools/${S}/members/s1`]: { role: 'student', name: 'Asha' },
@@ -759,6 +761,82 @@ t('student cannot edit a sent message', 's1', 'update', `${STH}/messages/m0`, 'D
 t('student cannot delete a message', 's1', 'delete', `${STH}/messages/m0`, 'DENY');
 t('student cannot delete the conversation', 's1', 'delete', STH, 'DENY');
 t('student cannot mark the conversation read for the teacher', 's1', 'update', STH, 'DENY', { ...sth, lastRead: { s1: NOW, t1: NOW } });
+
+
+// Admin point 1: students, logins, classes and teachers
+const newStudent = { role: 'student', schoolId: S, classId: C8, name: 'New', roll: '9' };
+t('admin creates a student', 'admin1', 'create', 'users/s9', 'ALLOW', newStudent);
+t('admin creates a teacher', 'admin1', 'create', 'users/t9', 'ALLOW', { role: 'teacher', schoolId: S, name: 'New T' });
+t('admin creates a parent', 'admin1', 'create', 'users/p9', 'ALLOW', { role: 'parent', schoolId: S, name: 'New P' });
+t('admin cannot create another admin', 'admin1', 'create', 'users/a9', 'DENY', { role: 'schoolAdmin', schoolId: S });
+t('admin cannot create the owner', 'admin1', 'create', 'users/a9', 'DENY', { role: 'superadmin', schoolId: S });
+t('admin cannot create a student in another school', 'admin1', 'create', 'users/s9', 'DENY', { ...newStudent, schoolId: 'sch2' });
+t('admin of another school cannot create here', 'admin2', 'create', 'users/s9', 'DENY', newStudent);
+t('admin moves a student to another class', 'admin1', 'update', 'users/s1', 'ALLOW', merged('users/s1', { classId: C9 }));
+t('admin cannot move a student to another school', 'admin1', 'update', 'users/s1', 'DENY', merged('users/s1', { schoolId: 'sch2' }));
+t('admin cannot change own role', 'admin1', 'update', 'users/admin1', 'DENY', merged('users/admin1', { role: 'superadmin' }));
+t('admin cannot change the owner', 'admin1', 'update', 'users/owner', 'DENY', { role: 'teacher', schoolId: S });
+t('admin deletes a student login', 'admin1', 'delete', 'users/s1', 'ALLOW');
+t('admin of another school cannot delete the student', 'admin2', 'delete', 'users/s1', 'DENY');
+t('admin cannot delete another admin', 'admin2', 'delete', 'users/admin1', 'DENY');
+t('admin reads teacher name from member list', 'admin1', 'get', `schools/${S}/members/t1`, 'ALLOW');
+t('admin of another school cannot read member list', 'admin2', 'get', `schools/${S}/members/t1`, 'DENY');
+t('admin cannot add an admin login record', 'admin1', 'create', `schools/${S}/members/a9`, 'DENY', { role: 'schoolAdmin', name: 'X' });
+t('admin deletes a login record', 'admin1', 'delete', `schools/${S}/members/s1`, 'ALLOW');
+t('admin adds a class', 'admin1', 'create', `schools/${S}/classes/class-7-B`, 'ALLOW', { classTeacherUid: '', studentUids: [] });
+t('admin sets a class teacher', 'admin1', 'update', `schools/${S}/classes/${C8}`, 'ALLOW', merged(`schools/${S}/classes/${C8}`, { classTeacherUid: 't2', classTeacherName: 'T2' }));
+t('admin of another school cannot change the class', 'admin2', 'update', `schools/${S}/classes/${C8}`, 'DENY', merged(`schools/${S}/classes/${C8}`, { classTeacherUid: 't2' }));
+t('admin links a parent record', 'admin1', 'update', 'parents/p1', 'ALLOW', merged('parents/p1', { childUids: ['s1', 's2'] }));
+t('admin cannot move a parent record to another school', 'admin1', 'update', 'parents/p1', 'DENY', merged('parents/p1', { schoolId: 'sch2' }));
+t('admin of another school cannot read the parent record', 'admin2', 'get', 'parents/p1', 'DENY');
+t('parent cannot change own parent record', 'p1', 'update', 'parents/p1', 'DENY', merged('parents/p1', { childUids: ['s1', 's2'] }));
+
+// Admin point 2: events, fees and buses
+t('admin edits a whole-school event', 'admin1', 'update', `schools/${S}/events/e2`, 'ALLOW', { ...merged(`schools/${S}/events/e2`, { title: 'Annual sports day' }), createdAt: NOW, updatedAt: NOW });
+t('admin deletes any event', 'admin1', 'delete', `schools/${S}/events/e1`, 'ALLOW');
+t('admin of another school cannot add an event here', 'admin2', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, audience: 'school', createdBy: 'admin2' });
+t('admin edits a fee', 'admin1', 'update', `schools/${S}/fees/f1`, 'ALLOW', { ...fee, amount: 5500 });
+t('fee amount must be above 0', 'admin1', 'create', `schools/${S}/fees/f3`, 'DENY', { ...fee, amount: 0 });
+t('fee amount must be a whole number', 'admin1', 'create', `schools/${S}/fees/f3`, 'DENY', { ...fee, amount: 12.5 });
+t('fee due date must be a real date', 'admin1', 'create', `schools/${S}/fees/f3`, 'DENY', { ...fee, dueDate: 'next week' });
+t('admin deletes a fee', 'admin1', 'delete', `schools/${S}/fees/f1`, 'ALLOW');
+t('admin of another school cannot add a fee here', 'admin2', 'create', `schools/${S}/fees/f3`, 'DENY', fee);
+t('payment method must be from the list', 'admin1', 'create', `schools/${S}/feePayments/f2_s9`, 'DENY', { ...pay, studentUid: 's9', method: 'bitcoin' });
+t('payment time must be the server time', 'admin1', 'create', `schools/${S}/feePayments/f2_s9`, 'DENY', { ...pay, studentUid: 's9', paidAt: '2026-12-01T00:00:00Z' });
+t('payment must be recorded under own name', 'admin1', 'create', `schools/${S}/feePayments/f2_s9`, 'DENY', { ...pay, studentUid: 's9', recordedBy: 't1' });
+t('payment id must match fee and student', 'admin1', 'create', `schools/${S}/feePayments/f2_s8`, 'DENY', { ...pay, studentUid: 's9' });
+t('admin removes a wrong cash entry', 'admin1', 'delete', `schools/${S}/feePayments/f1_s1`, 'ALLOW');
+t('admin of another school cannot read payments', 'admin2', 'get', `schools/${S}/feePayments/f1_s1`, 'DENY');
+const bus = { number: 'Bus 2', route: 'Anna Nagar', driverName: 'Ravi', driverPhone: '9000000000', attendantUid: 't1', attendantName: 'T1', studentUids: ['s1'], updatedAt: NOW };
+t('admin adds a bus', 'admin1', 'create', `schools/${S}/buses/b2`, 'ALLOW', bus);
+t('bus needs a number', 'admin1', 'create', `schools/${S}/buses/b2`, 'DENY', { ...bus, number: '' });
+t('bus cannot carry unknown fields', 'admin1', 'create', `schools/${S}/buses/b2`, 'DENY', { ...bus, fare: 100 });
+t('admin changes bus riders', 'admin1', 'update', `schools/${S}/buses/b1`, 'ALLOW', { ...bus, number: 'Bus 1', studentUids: ['s1', 's2'] });
+t('admin deletes a bus', 'admin1', 'delete', `schools/${S}/buses/b1`, 'ALLOW');
+t('admin of another school cannot add a bus here', 'admin2', 'create', `schools/${S}/buses/b2`, 'DENY', bus);
+t('teacher cannot add a bus', 't1', 'create', `schools/${S}/buses/b2`, 'DENY', bus);
+
+// Admin point 3: review approvals and the activity feed
+t('admin reads the activity feed', 'admin1', 'get', `schools/${S}/activity/a1`, 'ALLOW');
+t('admin of another school cannot read the feed', 'admin2', 'get', `schools/${S}/activity/a1`, 'DENY');
+t('teacher cannot read the activity feed', 't1', 'get', `schools/${S}/activity/a1`, 'DENY');
+t('parent cannot read the activity feed', 'p1', 'get', `schools/${S}/activity/a1`, 'DENY');
+t('feed entries cannot be edited', 'admin1', 'update', `schools/${S}/activity/a1`, 'DENY', merged(`schools/${S}/activity/a1`, { action: 'nothing' }));
+t('feed entries cannot be deleted', 'admin1', 'delete', `schools/${S}/activity/a1`, 'DENY');
+t('nobody logs activity as someone else', 't1', 'create', `schools/${S}/activity/a9`, 'DENY', { uid: 't2', action: 'x' });
+t('person of another school cannot log here', 'x1', 'create', `schools/${S}/activity/a9`, 'DENY', { uid: 'x1', action: 'x' });
+t('admin removes a review', 'admin1', 'delete', TR, 'ALLOW');
+t('admin removes published feedback', 'admin1', 'delete', TF, 'ALLOW');
+
+// Admin point 4: security
+t('admin cannot read app error logs', 'admin1', 'get', 'errorLogs/e1', 'DENY');
+t('anyone may report an app error', null, 'create', 'errorLogs/e1', 'ALLOW', { message: 'x' });
+t('admin cannot change the school record', 'admin1', 'update', `schools/${S}`, 'DENY', { name: 'Renamed' });
+t('admin cannot delete the school', 'admin1', 'delete', `schools/${S}`, 'DENY');
+t('admin of another school cannot read this school', 'admin2', 'get', `schools/${S}`, 'DENY');
+t('owner reads any school', 'owner', 'get', `schools/${S}`, 'ALLOW');
+t('owner changes the school record', 'owner', 'update', `schools/${S}`, 'ALLOW', { name: 'ABC School' });
+t('unknown collections are closed', 'admin1', 'create', `schools/${S}/secrets/x`, 'DENY', { a: 1 });
 
 // ---------------------------------------------------------------- run
 function token() {

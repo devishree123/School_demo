@@ -48,7 +48,7 @@ class ClassSetupService {
 
   /// Makes [teacherUid] teach [subject] in [classId] (replacing whoever taught it). Then syncs the school.
   static Future<void> assignSubject(String schoolId, String classId, String subject, String teacherUid) async {
-    final name = await _teacherName(teacherUid);
+    final name = await _teacherName(schoolId, teacherUid);
     final ref = _classes(schoolId).doc(classId);
     final subjects = _subjectsOf((await ref.get()).data())..removeWhere((s) => _same(s['subject'], subject));
     subjects.add({'subject': subject.trim(), 'teacherUid': teacherUid, 'teacherName': name});
@@ -72,7 +72,7 @@ class ClassSetupService {
       _classes(schoolId).doc(classId),
       {
         'classTeacherUid': teacherUid,
-        'classTeacherName': teacherUid.isEmpty ? '' : await _teacherName(teacherUid),
+        'classTeacherName': teacherUid.isEmpty ? '' : await _teacherName(schoolId, teacherUid),
         'updatedAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),
@@ -174,8 +174,9 @@ class ClassSetupService {
     );
   }
 
-  static Future<String> _teacherName(String uid) async =>
-      '${(await _db.collection('users').doc(uid).get()).data()?['name'] ?? ''}';
+  /// The teacher's name from the school's member list (the admin may read it; the admin may not read users/).
+  static Future<String> _teacherName(String schoolId, String uid) async =>
+      '${(await AuthService.members(schoolId).doc(uid).get()).data()?['name'] ?? ''}';
 
   static List<Map<String, dynamic>> _subjectsOf(Map<String, dynamic>? classDoc) => [
         for (final s in (classDoc?['subjects'] as List<dynamic>? ?? const []))
