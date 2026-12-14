@@ -710,6 +710,18 @@ t('student cannot delete own focus session', 's1', 'delete', `schools/${S}/focus
 t('student cannot save a badge', 's1', 'create', `schools/${S}/badges/b9`, 'DENY', { studentUid: 's1', kind: 'star', text: 'Top' });
 t('student cannot add badges to own profile', 's1', 'update', 'users/s1', 'DENY', merged('users/s1', { badges: ['Top'] }));
 
+
+// Student point 6: online tests, scored automatically (the score is worked out from the hidden key, never sent)
+t('test answers time must be the server time', 's1', 'create', SUB('q3_s1'), 'DENY', { ...sub, submittedAt: '2026-12-01T00:00:00Z' });
+t('test answers must be a list', 's1', 'create', SUB('q3_s1'), 'DENY', { ...sub, answers: 'all correct' });
+t('test sheet id must match the test and student', 's1', 'create', SUB('q1_s1x'), 'DENY', { ...sub, quizId: 'q1', answers: [0] });
+t('student cannot open results', 's1', 'update', Q('q2'), 'DENY', merged(Q('q2'), { resultsOpen: true }));
+t('student cannot delete a test', 's1', 'delete', Q('q1'), 'DENY');
+t('student cannot change the answer key', 's1', 'update', K('q1'), 'DENY', merged(K('q1'), { answers: [0] }));
+t('student cannot delete the answer key', 's1', 'delete', K('q1'), 'DENY');
+t('student of another class cannot read the key', 's2', 'get', K('q1'), 'DENY');
+t('student of another school cannot read the test', 'x1', 'get', Q('q1'), 'DENY');
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
