@@ -65,6 +65,7 @@ const db = {
   [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
   [`schools/${S}/focusSessions/fs1`]: { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW },
   [`schools/${S}/focusSessions/fs3`]: { studentUid: 's1', classId: C8, subject: 'Maths', minutes: 25, at: NOW },
+  [`schools/${S}/notifications/n4`]: { toUid: 't1', toClassId: '' },
   [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
   [`schools/${S}/notifications/n3`]: { toUid: '', toClassId: 'students-' + C8 },
   [`schools/${S}/studentReviews/r1`]: { studentUid: 's2', classId: C9, teacherUid: 't2', rating: 4, text: 'ok' },
@@ -604,6 +605,39 @@ t('teacher cannot send answers for a child', 't1', 'create', SUB('q3_s1'), 'DENY
 t('teacher cannot change a child answers', 't1', 'update', SUB('q1_s1'), 'DENY', merged(SUB('q1_s1'), { answers: [0] }));
 t('teacher of class clears an answer sheet for a retry', 't1', 'delete', SUB('q1_s1'), 'ALLOW');
 t('teacher of another class cannot clear the answer sheet', 't2', 'delete', SUB('q1_s1'), 'DENY');
+
+
+// Teacher point 7: bus trip location sharing
+const BL = `schools/${S}/busLocations/b1`;
+t('attendant starts the trip', 't1', 'create', BL, 'ALLOW', loc);
+t('attendant ends the trip', 't1', 'update', BL, 'ALLOW', { active: false, by: 't1', updatedAt: NOW });
+t('location must be a real place', 't1', 'update', BL, 'DENY', { ...loc, lat: 100 });
+t('location time must be the server time', 't1', 'update', BL, 'DENY', { ...loc, updatedAt: '2020-01-01T00:00:00Z' });
+t('attendant cannot share as someone else', 't1', 'update', BL, 'DENY', { ...loc, by: 't2' });
+t('location with unknown field refused', 't1', 'update', BL, 'DENY', { ...loc, note: 'x' });
+t('no location for a bus that does not exist', 't1', 'create', `schools/${S}/busLocations/b9`, 'DENY', loc);
+t('attendant cannot delete the location', 't1', 'delete', BL, 'DENY');
+t('attendant cannot change bus riders', 't1', 'update', `schools/${S}/buses/b1`, 'DENY', merged(`schools/${S}/buses/b1`, { studentUids: [] }));
+t('teacher reads the bus', 't2', 'get', `schools/${S}/buses/b1`, 'ALLOW');
+
+// Teacher point 8: alerts
+const tAlert = { toUid: '', toClassId: C8, type: 'homework', title: 'New homework', body: 'Maths Ex 2', section: 'Homework', fromUid: 't1', fromName: 'T1', createdAt: NOW };
+const N = `schools/${S}/notifications/n9`;
+t('teacher alerts parents of own class', 't1', 'create', N, 'ALLOW', tAlert);
+t('teacher cannot alert parents of another class', 't2', 'create', N, 'DENY', { ...tAlert, fromUid: 't2' });
+t('teacher alerts a parent of own class', 't1', 'create', N, 'ALLOW', { ...tAlert, toUid: 'p1', toClassId: '' });
+t('teacher cannot alert a parent of another class', 't2', 'create', N, 'DENY', { ...tAlert, toUid: 'p1', toClassId: '', fromUid: 't2' });
+t('teacher cannot send an alert as someone else', 't1', 'create', N, 'DENY', { ...tAlert, fromUid: 't2' });
+t('alert type must be from the list', 't1', 'create', N, 'DENY', { ...tAlert, type: 'spam' });
+t('alert goes to one person or one class, not both', 't1', 'create', N, 'DENY', { ...tAlert, toUid: 'p1' });
+t('alert time must be the server time', 't1', 'create', N, 'DENY', { ...tAlert, createdAt: '2020-01-01T00:00:00Z' });
+t('teacher reads own alert', 't1', 'get', `schools/${S}/notifications/n4`, 'ALLOW');
+t('other teacher cannot read the alert', 't2', 'get', `schools/${S}/notifications/n4`, 'DENY');
+t('teacher clears own alert', 't1', 'delete', `schools/${S}/notifications/n4`, 'ALLOW');
+t('teacher cannot clear a parent alert', 't1', 'delete', `schools/${S}/notifications/n1`, 'DENY');
+t('teacher cannot change an alert', 't1', 'update', `schools/${S}/notifications/n2`, 'DENY', merged(`schools/${S}/notifications/n2`, { toClassId: C9 }));
+t('teacher marks own alerts read', 't1', 'create', `schools/${S}/notificationSeen/t1`, 'ALLOW', { seenAt: NOW });
+t('teacher cannot mark another person alerts read', 't1', 'create', `schools/${S}/notificationSeen/t2`, 'DENY', { seenAt: NOW });
 
 // ---------------------------------------------------------------- run
 function token() {
