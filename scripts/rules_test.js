@@ -406,6 +406,22 @@ t('parent cannot read key when results closed', 'p1', 'get', K('q2'), 'DENY');
 t('parent cannot read key before child sends it', 'p1', 'get', K('q3'), 'DENY');
 t('parent of other class cannot read key', 'p2', 'get', K('q1'), 'DENY');
 
+// Parent point 8: fees and the bus are read-only for parents
+t('parent cannot change a fee', 'p1', 'update', `schools/${S}/fees/f1`, 'DENY', merged(`schools/${S}/fees/f1`, { amount: 1 }));
+t('parent cannot delete a fee', 'p1', 'delete', `schools/${S}/fees/f1`, 'DENY');
+t('parent cannot change own child payment', 'p1', 'update', `schools/${S}/feePayments/f1_s1`, 'DENY', merged(`schools/${S}/feePayments/f1_s1`, { amount: 1 }));
+t('parent cannot delete own child payment', 'p1', 'delete', `schools/${S}/feePayments/f1_s1`, 'DENY');
+t('parent cannot record a payment for own child', 'p1', 'create', `schools/${S}/feePayments/f1_s1x`, 'DENY', { ...pay, feeId: 'f1', studentUid: 's1', classId: C8, amount: 5000, recordedBy: 'p1' });
+t('parent cannot change bus riders', 'p1', 'update', `schools/${S}/buses/b1`, 'DENY', merged(`schools/${S}/buses/b1`, { studentUids: ['s1', 's2'] }));
+t('parent cannot delete the bus location', 'p1', 'delete', `schools/${S}/busLocations/b1`, 'DENY');
+
+// Parent point 9: alerts
+t('parent marks own alerts read', 'p1', 'create', `schools/${S}/notificationSeen/p1`, 'ALLOW', { seenAt: NOW });
+t('parent cannot mark another parent alerts read', 'p1', 'create', `schools/${S}/notificationSeen/p2`, 'DENY', { seenAt: NOW });
+t('parent cannot change an alert', 'p1', 'update', `schools/${S}/notifications/n1`, 'DENY', merged(`schools/${S}/notifications/n1`, { toUid: 'p2' }));
+t('parent cannot delete a class alert', 'p1', 'delete', `schools/${S}/notifications/n2`, 'DENY');
+t('parent cannot alert a whole class', 'p1', 'create', `schools/${S}/notifications/n9`, 'DENY', { ...stuAlert, toClassId: C8, fromUid: 'p1' });
+
 // Parent point 7: progress, badges, test scores and focus time are read-only for parents
 t('parent reads child test answers', 'p1', 'get', SUB('q1_s1'), 'ALLOW');
 t('other parent cannot read child test answers', 'p2', 'get', SUB('q1_s1'), 'DENY');
