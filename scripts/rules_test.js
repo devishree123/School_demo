@@ -639,6 +639,23 @@ t('teacher cannot change an alert', 't1', 'update', `schools/${S}/notifications/
 t('teacher marks own alerts read', 't1', 'create', `schools/${S}/notificationSeen/t1`, 'ALLOW', { seenAt: NOW });
 t('teacher cannot mark another person alerts read', 't1', 'create', `schools/${S}/notificationSeen/t2`, 'DENY', { seenAt: NOW });
 
+
+// Student point 1: login with school code, roll number and PIN (the PIN is only ever the sign-in password)
+t('student reads own login record', 's1', 'get', `schools/${S}/members/s1`, 'ALLOW');
+t('student cannot change own login record', 's1', 'update', `schools/${S}/members/s1`, 'DENY', merged(`schools/${S}/members/s1`, { role: 'schoolAdmin' }));
+t('student cannot delete own login record', 's1', 'delete', `schools/${S}/members/s1`, 'DENY');
+t('PIN may never be saved in a login record', 'admin1', 'update', `schools/${S}/members/s1`, 'DENY', merged(`schools/${S}/members/s1`, { pin: '1234' }));
+t('PIN may never be saved in a profile', 'admin1', 'update', 'users/s1', 'DENY', merged('users/s1', { pin: '1234' }));
+t('admin adds a student login record', 'admin1', 'create', `schools/${S}/members/s9`, 'ALLOW', { role: 'student', name: 'New' });
+t('student cannot change own name', 's1', 'update', 'users/s1', 'DENY', merged('users/s1', { name: 'Topper' }));
+t('student cannot move to another school', 's1', 'update', 'users/s1', 'DENY', merged('users/s1', { schoolId: 'sch2' }));
+t('student cannot delete own profile', 's1', 'delete', 'users/s1', 'DENY');
+t('student cannot change the school code', 's1', 'update', `schools/${S}`, 'DENY', { name: 'ABC', code: 'HACK' });
+t('signed-out visitor cannot read a student', null, 'get', 'users/s1', 'DENY');
+t('signed-out visitor cannot read the school', null, 'get', `schools/${S}`, 'DENY');
+t('signed-out visitor cannot read login records', null, 'get', `schools/${S}/members/s1`, 'DENY');
+t('student of another school cannot read this student', 'x1', 'get', 'users/s1', 'DENY');
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
