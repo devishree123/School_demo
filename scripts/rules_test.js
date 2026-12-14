@@ -43,6 +43,8 @@ const db = {
   [`schools/${S}/assessments/a2`]: { classId: C8, subject: 'Maths', name: 'UT2', term: 'Term 1', maxMarks: 100, published: false, teacherUid: 't1' },
   [`schools/${S}/marks/a1_s1`]: { assessmentId: 'a1', studentUid: 's1', classId: C8, published: true, teacherUid: 't1', marks: 80, maxMarks: 100 },
   [`schools/${S}/marks/a2_s1`]: { assessmentId: 'a2', studentUid: 's1', classId: C8, published: false, teacherUid: 't1', marks: 70, maxMarks: 100 },
+  [`schools/${S}/attendance/${C8}_2026-12-07`]: { classId: C8, date: '2026-12-07', present: { s1: true } },
+  [`schools/${S}/homeworkStatus/hw1_s1`]: { homeworkId: 'hw1', studentUid: 's1', classId: C8, done: true, by: 's1', updatedAt: NOW },
   [`schools/${S}/studentAttendance/s1_2026-12`]: { studentUid: 's1', classId: C8, month: '2026-12', days: { 7: 'Present' } },
   [`schools/${S}/leaveRequests/l1`]: { studentUid: 's1', classId: C8, parentUid: 'p1', status: 'pending', from: '2026-12-20', to: '2026-12-21', days: 2, reason: 'Trip' },
   [`schools/${S}/events/e1`]: { kind: 'exam', title: 'UT', date: '2026-12-20', time: '', subject: 'Science', description: '', audience: C9, createdBy: 't2', createdByName: 'T2' },
@@ -438,6 +440,44 @@ t('class teacher of two classes reads second class homework', 't3', 'get', `scho
 t('class teacher of two classes posts homework to second class', 't3', 'create', `schools/${S}/homework/hw2`, 'ALLOW', { ...hw, classId: C9, teacherUid: 't3' });
 t('class teacher of two classes reads second class student', 't3', 'get', 'users/s2', 'ALLOW');
 t('class teacher of two classes cannot post to a third class', 't3', 'create', `schools/${S}/homework/hw2`, 'DENY', { ...hw, classId: 'class-7-A', teacherUid: 't3' });
+
+
+// Teacher point 1: class attendance, homework with each child's done status, marks and publishing results
+const ATT = `schools/${S}/attendance/${C8}_2026-12-07`;
+const SA = `schools/${S}/studentAttendance/s1_2026-12`;
+const sa = { studentUid: 's1', classId: C8, month: '2026-12', days: { 7: 'Present', 8: 'Absent' } };
+t('in-charge reads class attendance', 't1', 'get', ATT, 'ALLOW');
+t('other teacher cannot read class attendance', 't2', 'get', ATT, 'DENY');
+t('in-charge updates class attendance', 't1', 'update', ATT, 'ALLOW', merged(ATT, { present: { s1: false } }));
+t('in-charge cannot file attendance under another class', 't1', 'create', `schools/${S}/attendance/${C8}_2026-12-14`, 'DENY', { classId: C9, date: '2026-12-14', present: {} });
+t('in-charge writes child month attendance', 't1', 'update', SA, 'ALLOW', sa);
+t('in-charge reads child month attendance', 't1', 'get', SA, 'ALLOW');
+t('other teacher cannot write child month attendance', 't2', 'update', SA, 'DENY', sa);
+t('in-charge cannot mark a child of another class', 't1', 'create', `schools/${S}/studentAttendance/s2_2026-12`, 'DENY', { ...sa, studentUid: 's2', classId: C8 });
+t('teacher edits own homework', 't1', 'update', `schools/${S}/homework/hw1`, 'ALLOW', merged(`schools/${S}/homework/hw1`, { task: 'Ex 1 and 2', createdAt: NOW, updatedAt: NOW }));
+t('teacher cannot move homework to another class', 't1', 'update', `schools/${S}/homework/hw1`, 'DENY', merged(`schools/${S}/homework/hw1`, { classId: C9, createdAt: NOW, updatedAt: NOW }));
+t('other teacher cannot edit homework', 't2', 'update', `schools/${S}/homework/hw1`, 'DENY', merged(`schools/${S}/homework/hw1`, { task: 'x', createdAt: NOW, updatedAt: NOW }));
+t('teacher deletes own homework', 't1', 'delete', `schools/${S}/homework/hw1`, 'ALLOW');
+t('other teacher cannot delete homework', 't2', 'delete', `schools/${S}/homework/hw1`, 'DENY');
+t('teacher of class sees child done status', 't1', 'get', `schools/${S}/homeworkStatus/hw1_s1`, 'ALLOW');
+t('other teacher cannot see done status', 't2', 'get', `schools/${S}/homeworkStatus/hw1_s1`, 'DENY');
+t('teacher cannot tick homework for a child', 't1', 'update', `schools/${S}/homeworkStatus/hw1_s1`, 'DENY', { ...st, done: false, by: 't1' });
+const test = { classId: C8, subject: 'Maths', name: 'UT3', term: 'Term 1', maxMarks: 50, date: '2026-12-20', published: false, teacherUid: 't1', teacherName: 'T1', createdAt: NOW, updatedAt: NOW };
+t('teacher creates a test for own class', 't1', 'create', `schools/${S}/assessments/a9`, 'ALLOW', test);
+t('teacher cannot create a test for another class', 't2', 'create', `schools/${S}/assessments/a9`, 'DENY', { ...test, teacherUid: 't2' });
+t('test max marks must be above 0', 't1', 'create', `schools/${S}/assessments/a9`, 'DENY', { ...test, maxMarks: 0 });
+const A2 = `schools/${S}/assessments/a2`;
+const a2pub = { ...merged(A2, { published: true }), date: '', teacherName: 'T1', createdAt: NOW, updatedAt: NOW };
+t('teacher publishes own test', 't1', 'update', A2, 'ALLOW', a2pub);
+t('other teacher cannot publish the test', 't2', 'update', A2, 'DENY', a2pub);
+t('parent cannot publish the test', 'p1', 'update', A2, 'DENY', a2pub);
+const M2 = `schools/${S}/marks/a2_s1`;
+const m2pub = { ...mk, assessmentId: 'a2', name: 'UT2', marks: 70, published: true };
+t('teacher publishes the mark with its test', 't1', 'update', M2, 'ALLOW', m2pub, { [A2]: a2pub });
+t('mark cannot be published before its test', 't1', 'update', M2, 'DENY', m2pub);
+t('teacher of class reads unpublished mark', 't1', 'get', M2, 'ALLOW');
+t('other teacher cannot read the mark', 't2', 'get', M2, 'DENY');
+t('teacher cannot enter a mark for a child of another class', 't1', 'create', `schools/${S}/marks/a1_s2`, 'DENY', { ...mk, studentUid: 's2' });
 
 // ---------------------------------------------------------------- run
 function token() {
