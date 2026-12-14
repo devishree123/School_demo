@@ -545,6 +545,28 @@ t('teacher cannot move the meeting time', 't1', 'update', MT, 'DENY', merged(MT,
 t('teacher cancels the meeting', 't1', 'update', MT, 'ALLOW', merged(MT, { status: 'cancelled', updatedAt: NOW }));
 t('teacher frees own booked time', 't1', 'update', `schools/${S}/meetingSlots/ms2`, 'ALLOW', merged(`schools/${S}/meetingSlots/ms2`, { booked: false, bookingId: '' }));
 
+
+// Teacher point 4: reviews of students, and approved feedback from students
+const SRV = `schools/${S}/studentReviews/r1`;
+const rv = { studentUid: 's2', studentName: 'Ravi', classId: C9, teacherUid: 't2', teacherName: 'T2', subject: 'Science', category: 'Behaviour', rating: 4, text: 'Helps others', createdAt: NOW, updatedAt: NOW };
+t('teacher reads own review of a student', 't2', 'get', SRV, 'ALLOW');
+t('class teacher of the class reads the review', 't3', 'get', SRV, 'ALLOW');
+t('teacher of another class cannot read the review', 't1', 'get', SRV, 'DENY');
+t('teacher edits own review', 't2', 'update', SRV, 'ALLOW', rv);
+t('other teacher cannot edit the review', 't3', 'update', SRV, 'DENY', rv);
+t('teacher cannot move a review to another child', 't2', 'update', SRV, 'DENY', { ...rv, studentUid: 's1' });
+t('review rating cannot be 6', 't2', 'update', SRV, 'DENY', { ...rv, rating: 6 });
+t('review category must be from the list', 't2', 'update', SRV, 'DENY', { ...rv, category: 'Gossip' });
+t('review text cannot be empty', 't2', 'update', SRV, 'DENY', { ...rv, text: '' });
+t('teacher deletes own review', 't2', 'delete', SRV, 'ALLOW');
+t('other teacher cannot delete the review', 't1', 'delete', SRV, 'DENY');
+t('teacher cannot write a review as another teacher', 't2', 'create', `schools/${S}/studentReviews/r8`, 'DENY', { ...rv, teacherUid: 't3' });
+t('teacher cannot write own feedback', 't1', 'create', `schools/${S}/teacherFeedback/s1_t9`, 'DENY', { ...fb, reviewId: 's1_t9' });
+t('teacher cannot change own feedback', 't1', 'update', TF, 'DENY', { ...fb, rating: 5 }, { [TR]: merged(TR, { status: 'approved' }) });
+t('teacher cannot delete own feedback', 't1', 'delete', TF, 'DENY');
+t('teacher cannot read who wrote the feedback', 't1', 'get', TR, 'DENY');
+t('parent cannot read teacher feedback', 'p1', 'get', TF, 'DENY');
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
