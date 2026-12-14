@@ -582,6 +582,29 @@ t('teacher cannot read student login records', 't1', 'get', `schools/${S}/member
 t('teacher cannot change focus time', 't1', 'update', `schools/${S}/focusSessions/fs3`, 'DENY', merged(`schools/${S}/focusSessions/fs3`, { minutes: 5 }));
 t('teacher cannot delete focus time', 't1', 'delete', `schools/${S}/focusSessions/fs3`, 'DENY');
 
+
+// Teacher point 6: online tests with automatic scores
+const manyQ = Array.from({ length: 21 }, (_, i) => ({ q: 'Q' + i, options: ['a', 'b'] }));
+t('quiz cannot have more than 20 questions', 't1', 'create', Q('q9'), 'DENY', { ...quiz, questions: manyQ }, { [K('q9')]: { ...qkey, answers: manyQ.map(() => 0) } });
+t('quiz needs a title', 't1', 'create', Q('q9'), 'DENY', { ...quiz, title: '' }, { [K('q9')]: qkey });
+t('quiz time must be the server time', 't1', 'create', Q('q9'), 'DENY', { ...quiz, createdAt: '2020-01-01T00:00:00Z' }, { [K('q9')]: qkey });
+t('teacher cannot post a quiz as another teacher', 't1', 'create', Q('q9'), 'DENY', { ...quiz, teacherUid: 't3' }, { [K('q9')]: { ...qkey, teacherUid: 't3' } });
+t('teacher cannot write the key of another teacher quiz', 't2', 'create', K('q9'), 'DENY', { ...qkey, teacherUid: 't2' }, { [Q('q9')]: quiz });
+t('answer key cannot be changed after posting', 't1', 'update', K('q1'), 'DENY', merged(K('q1'), { answers: [0] }));
+t('teacher of another class cannot read the key', 't2', 'get', K('q1'), 'DENY');
+t('teacher of another class cannot delete the key', 't2', 'delete', K('q1'), 'DENY');
+t('parent cannot read the key of an unsent test', 'p1', 'get', K('q3'), 'DENY');
+t('teacher renames own quiz', 't1', 'update', Q('q1'), 'ALLOW', merged(Q('q1'), { title: 'Q1 revised' }));
+t('teacher closes results', 't1', 'update', Q('q1'), 'ALLOW', merged(Q('q1'), { resultsOpen: false }));
+t('teacher cannot move a quiz to another class', 't1', 'update', Q('q1'), 'DENY', merged(Q('q1'), { classId: C9 }));
+t('teacher deletes own quiz', 't1', 'delete', Q('q1'), 'ALLOW');
+t('teacher of another class cannot delete the quiz', 't2', 'delete', Q('q1'), 'DENY');
+t('teacher of another class cannot read the quiz', 't2', 'get', Q('q1'), 'DENY');
+t('teacher cannot send answers for a child', 't1', 'create', SUB('q3_s1'), 'DENY', sub);
+t('teacher cannot change a child answers', 't1', 'update', SUB('q1_s1'), 'DENY', merged(SUB('q1_s1'), { answers: [0] }));
+t('teacher of class clears an answer sheet for a retry', 't1', 'delete', SUB('q1_s1'), 'ALLOW');
+t('teacher of another class cannot clear the answer sheet', 't2', 'delete', SUB('q1_s1'), 'DENY');
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
