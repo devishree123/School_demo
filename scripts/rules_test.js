@@ -47,6 +47,10 @@ const db = {
   [`schools/${S}/homeworkStatus/hw1_s1`]: { homeworkId: 'hw1', studentUid: 's1', classId: C8, done: true, by: 's1', updatedAt: NOW },
   [`schools/${S}/studentAttendance/s1_2026-12`]: { studentUid: 's1', classId: C8, month: '2026-12', days: { 7: 'Present' } },
   [`schools/${S}/leaveRequests/l1`]: { studentUid: 's1', classId: C8, parentUid: 'p1', status: 'pending', from: '2026-12-20', to: '2026-12-21', days: 2, reason: 'Trip' },
+  [`schools/${S}/leaveRequests/l3`]: { studentUid: 's1', classId: C8, parentUid: 'p1', status: 'approved', from: '2026-12-10', to: '2026-12-10', days: 1, reason: 'Fever', decidedBy: 't1' },
+  [`schools/${S}/meetingSlots/ms1`]: { teacherUid: 't1', teacherName: 'T1', date: '2026-12-20', time: '10:00', minutes: 15, place: 'Room 1', booked: false, bookingId: '', createdAt: NOW },
+  [`schools/${S}/meetingSlots/ms2`]: { teacherUid: 't1', teacherName: 'T1', date: '2026-12-20', time: '10:15', minutes: 15, place: 'Room 1', booked: true, bookingId: 'mt1', createdAt: NOW },
+  [`schools/${S}/meetings/mt1`]: { slotId: 'ms2', teacherUid: 't1', teacherName: 'T1', studentUid: 's1', studentName: 'Asha', classId: C8, parentUid: 'p1', parentName: 'P1', date: '2026-12-20', time: '10:15', minutes: 15, place: 'Room 1', topic: 'Maths', status: 'pending', teacherNote: '', createdAt: NOW, updatedAt: NOW },
   [`schools/${S}/events/e1`]: { kind: 'exam', title: 'UT', date: '2026-12-20', time: '', subject: 'Science', description: '', audience: C9, createdBy: 't2', createdByName: 'T2' },
   [`schools/${S}/events/e2`]: { kind: 'event', title: 'Sports day', date: '2026-12-22', time: '', subject: '', description: '', audience: 'school', createdBy: 'admin1', createdByName: 'A' },
   [`schools/${S}/fees/f1`]: { title: 'Term 2', amount: 5000, dueDate: '2026-12-31', term: '', audience: 'school' },
@@ -501,6 +505,45 @@ t('event kind must be event or exam', 't1', 'create', `schools/${S}/events/e3`, 
 t('teacher cannot add an event as someone else', 't1', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, createdBy: 't2' });
 t('parent cannot add an event', 'p1', 'create', `schools/${S}/events/e3`, 'DENY', { ...ev, createdBy: 'p1' });
 t('class teacher of two classes adds exam for second class', 't3', 'create', `schools/${S}/events/e3`, 'ALLOW', { ...ev, audience: C9, createdBy: 't3' });
+
+
+// Teacher point 3: messages with students and parents, leave approvals and meetings
+const TH = `schools/${S}/threads/s1_t1`;
+const tmsg = { from: 't1', fromName: 'T1', fromRole: 'teacher', text: 'Sure, see you tomorrow', at: NOW };
+const tth = { studentUid: 's1', studentName: 'Asha', classId: C8, teacherUid: 't1', teacherName: 'T1', lastText: 'Hi', lastAt: NOW, lastBy: 't1', lastRead: { t1: NOW } };
+t('teacher reads own conversation', 't1', 'get', TH, 'ALLOW');
+t('teacher reads messages in own conversation', 't1', 'get', `${TH}/messages/m0`, 'ALLOW');
+t('other teacher cannot read the messages', 't2', 'get', `${TH}/messages/m0`, 'DENY');
+t('teacher replies in own conversation', 't1', 'create', `${TH}/messages/m9`, 'ALLOW', tmsg);
+t('teacher cannot reply as a parent', 't1', 'create', `${TH}/messages/m9`, 'DENY', { ...tmsg, fromRole: 'parent' });
+t('other teacher cannot write in the conversation', 't2', 'create', `${TH}/messages/m9`, 'DENY', { ...tmsg, from: 't2', fromName: 'T2' });
+t('teacher starts conversation with child of own class', 't1', 'create', TH, 'ALLOW', tth);
+t('teacher cannot start conversation with child of another class', 't2', 'create', `schools/${S}/threads/s1_t2`, 'DENY', { ...tth, teacherUid: 't2', teacherName: 'T2', lastBy: 't2', lastRead: { t2: NOW } });
+t('messages cannot be edited', 't1', 'update', `${TH}/messages/m0`, 'DENY', { ...db[`${TH}/messages/m0`], text: 'Changed' });
+t('teacher cannot delete a message', 't1', 'delete', `${TH}/messages/m0`, 'DENY');
+const L1 = `schools/${S}/leaveRequests/l1`;
+t('in-charge reads leave of own class', 't1', 'get', L1, 'ALLOW');
+t('other teacher cannot read the leave', 't2', 'get', L1, 'DENY');
+t('in-charge rejects leave with a note', 't1', 'update', L1, 'ALLOW', { ...decide, status: 'rejected', teacherNote: 'Exam that day' });
+t('in-charge cannot change leave dates', 't1', 'update', L1, 'DENY', { ...decide, to: '2026-12-31' });
+t('decided leave cannot be decided again', 't1', 'update', `schools/${S}/leaveRequests/l3`, 'DENY', merged(`schools/${S}/leaveRequests/l3`, { status: 'rejected', decidedBy: 't1' }));
+t('teacher cannot delete a leave request', 't1', 'delete', L1, 'DENY');
+const slot = { teacherUid: 't1', teacherName: 'T1', date: '2026-12-22', time: '11:00', minutes: 15, place: 'Room 1', booked: false, bookingId: '', createdAt: NOW };
+t('teacher opens a meeting time', 't1', 'create', `schools/${S}/meetingSlots/ms9`, 'ALLOW', slot);
+t('teacher cannot open a time for another teacher', 't1', 'create', `schools/${S}/meetingSlots/ms9`, 'DENY', { ...slot, teacherUid: 't2' });
+t('meeting time cannot be over 2 hours', 't1', 'create', `schools/${S}/meetingSlots/ms9`, 'DENY', { ...slot, minutes: 200 });
+t('parent cannot open a meeting time', 'p1', 'create', `schools/${S}/meetingSlots/ms9`, 'DENY', { ...slot, teacherUid: 'p1' });
+t('teacher removes own free time', 't1', 'delete', `schools/${S}/meetingSlots/ms1`, 'ALLOW');
+t('teacher cannot remove a booked time', 't1', 'delete', `schools/${S}/meetingSlots/ms2`, 'DENY');
+t('other teacher cannot remove the time', 't2', 'delete', `schools/${S}/meetingSlots/ms1`, 'DENY');
+const MT = `schools/${S}/meetings/mt1`;
+t('teacher reads own meeting', 't1', 'get', MT, 'ALLOW');
+t('other teacher cannot read the meeting', 't2', 'get', MT, 'DENY');
+t('teacher confirms the meeting', 't1', 'update', MT, 'ALLOW', merged(MT, { status: 'confirmed', teacherNote: 'See you', updatedAt: NOW }));
+t('other teacher cannot confirm the meeting', 't2', 'update', MT, 'DENY', merged(MT, { status: 'confirmed', updatedAt: NOW }));
+t('teacher cannot move the meeting time', 't1', 'update', MT, 'DENY', merged(MT, { status: 'confirmed', time: '12:00', updatedAt: NOW }));
+t('teacher cancels the meeting', 't1', 'update', MT, 'ALLOW', merged(MT, { status: 'cancelled', updatedAt: NOW }));
+t('teacher frees own booked time', 't1', 'update', `schools/${S}/meetingSlots/ms2`, 'ALLOW', merged(`schools/${S}/meetingSlots/ms2`, { booked: false, bookingId: '' }));
 
 // ---------------------------------------------------------------- run
 function token() {
