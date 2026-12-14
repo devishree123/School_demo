@@ -65,6 +65,7 @@ const db = {
   [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
   [`schools/${S}/focusSessions/fs1`]: { studentUid: 's1', subject: 'Maths', minutes: 25, at: NOW },
   [`schools/${S}/focusSessions/fs3`]: { studentUid: 's1', classId: C8, subject: 'Maths', minutes: 25, at: NOW },
+  [`schools/${S}/notifications/n5`]: { toUid: 's1', toClassId: '' },
   [`schools/${S}/notifications/n4`]: { toUid: 't1', toClassId: '' },
   [`schools/${S}/notifications/n2`]: { toUid: '', toClassId: C8 },
   [`schools/${S}/notifications/n3`]: { toUid: '', toClassId: 'students-' + C8 },
@@ -737,6 +738,27 @@ t('admin of another school cannot read the review', 'admin2', 'get', TR, 'DENY')
 t('admin of another school cannot approve the review', 'admin2', 'update', TR, 'DENY', merged(TR, { status: 'approved', decidedAt: NOW }));
 t('parent cannot read the child review of a teacher', 'p1', 'get', TR, 'DENY');
 t('student cannot publish feedback to the teacher', 's1', 'create', `schools/${S}/teacherFeedback/s1_t9`, 'DENY', { ...fb, reviewId: 's1_t9' });
+
+
+// Student point 8: study tips are worked out in the app from the student's own records; nothing is saved
+t('student cannot save study tips', 's1', 'create', `schools/${S}/insights/s1`, 'DENY', { tips: ['Study more'] });
+t('student cannot read another child marks for tips', 's1', 'get', `schools/${S}/marks/a1_s2`, 'DENY');
+
+// Student point 9: alerts and messages to teachers
+const STH = `schools/${S}/threads/s1_t1`;
+t('student reads own alert', 's1', 'get', `schools/${S}/notifications/n5`, 'ALLOW');
+t('other student cannot read the alert', 's2', 'get', `schools/${S}/notifications/n5`, 'DENY');
+t('student clears own alert', 's1', 'delete', `schools/${S}/notifications/n5`, 'ALLOW');
+t('student cannot change an alert', 's1', 'update', `schools/${S}/notifications/n5`, 'DENY', merged(`schools/${S}/notifications/n5`, { toUid: 's2' }));
+t('student cannot alert a parent', 's1', 'create', `schools/${S}/notifications/n8`, 'DENY', pAlert('p1', 's1'));
+t('student cannot send a message as the teacher', 's1', 'create', `${STH}/messages/m9`, 'DENY', { ...smsg, from: 't1', fromRole: 'teacher' });
+t('message cannot be empty', 's1', 'create', `${STH}/messages/m9`, 'DENY', { ...smsg, text: '' });
+t('message cannot be over 2000 letters', 's1', 'create', `${STH}/messages/m9`, 'DENY', { ...smsg, text: 'x'.repeat(2001) });
+t('message time must be the server time', 's1', 'create', `${STH}/messages/m9`, 'DENY', { ...smsg, at: '2026-12-01T00:00:00Z' });
+t('student cannot edit a sent message', 's1', 'update', `${STH}/messages/m0`, 'DENY', { ...db[`${STH}/messages/m0`], text: 'Changed' });
+t('student cannot delete a message', 's1', 'delete', `${STH}/messages/m0`, 'DENY');
+t('student cannot delete the conversation', 's1', 'delete', STH, 'DENY');
+t('student cannot mark the conversation read for the teacher', 's1', 'update', STH, 'DENY', { ...sth, lastRead: { s1: NOW, t1: NOW } });
 
 // ---------------------------------------------------------------- run
 function token() {
