@@ -14,6 +14,7 @@ import 'services/auth_service.dart';
 import 'services/error_log.dart';
 import 'theme.dart';
 import 'widgets/tilt_card.dart';
+import 'screens/legal_screen.dart';
 
 /// True only for the private owner build: flutter build web --dart-define=OWNER=true
 const bool isOwnerSite = bool.fromEnvironment('OWNER');
@@ -66,6 +67,11 @@ class SchoolApp extends StatelessWidget {
         ),
       ),
       home: const AuthGate(),
+      // Open to everyone, no login needed: /#/privacy and /#/terms
+      routes: {
+        '/privacy': (_) => const LegalScreen.privacy(),
+        '/terms': (_) => const LegalScreen.terms(),
+      },
     );
   }
 }

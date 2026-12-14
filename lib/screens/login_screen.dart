@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../theme.dart';
+import 'legal_screen.dart';
 
 /// Sign-in page for one role. The account must really be that role.
 class LoginScreen extends StatefulWidget {
@@ -285,6 +286,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                 onPressed: _busy ? null : _forgot,
                                 child: const Text('Forgot password?'),
                               ),
+                            const SizedBox(height: 8),
+                            const Text('By signing in you agree to the terms of use and privacy policy.',
+                                textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                            const SizedBox(height: 4),
+                            const LegalLinks(),
                           ],
                         ),
                       ),

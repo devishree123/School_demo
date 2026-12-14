@@ -7,6 +7,8 @@ import '../theme.dart';
 import '../widgets/tilt_card.dart';
 import 'login_screen.dart';
 import 'enquiries_screen.dart';
+import 'legal_screen.dart';
+import '../legal/school_contact.dart';
 
 final _aboutKey = GlobalKey();
 final _academicsKey = GlobalKey();
@@ -1670,7 +1672,14 @@ class _FooterSection extends StatelessWidget {
                   ),
                   _col('QUICK LINKS', [('About', () => _go(_aboutKey)), ('Academics', () => _go(_academicsKey)), ('News & events', () => _go(_newsKey)), ('Admission', () => _go(_admissionKey))]),
                   _col('PORTALS', [('Parent', () => _go(_portalKey)), ('Student', () => _go(_portalKey)), ('Teacher', () => _go(_portalKey)), ('School admin', () => _go(_portalKey))]),
-                  _col('CONTACT', [('School office', null), ('Add address here', null), ('Add phone here', null), ('Add email here', null)]),
+                  _col('CONTACT', [
+                    ('School office', null),
+                    if (SchoolContact.address.isNotEmpty) (SchoolContact.address, null),
+                    if (SchoolContact.phone.isNotEmpty) (SchoolContact.phone, null),
+                    if (SchoolContact.email.isNotEmpty) (SchoolContact.email, null),
+                    ('Privacy policy', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen.privacy()))),
+                    ('Terms of use', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen.terms()))),
+                  ]),
                 ],
               ),
               const SizedBox(height: 40),
