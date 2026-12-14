@@ -103,7 +103,30 @@ service cloud.firestore {
 
     // App errors: anyone using the app can report one; only the owner can read or clear them.
     match /errorLogs/{id} {
-      allow create: if true;
+      allow create: if request.resource.data.keys().hasOnly(['message', 'stack', 'where', 'role', 'schoolId', 'userEmail', 'createdAt']) &&
+        request.resource.data.message is string && request.resource.data.message.size() <= 2000 &&
+        request.resource.data.get('stack', '') is string && request.resource.data.get('stack', '').size() <= 6000 &&
+        request.resource.data.get('where', '') is string && request.resource.data.get('where', '').size() <= 300 &&
+        request.resource.data.get('role', '') is string && request.resource.data.get('role', '').size() <= 30 &&
+        (request.resource.data.get('schoolId', null) == null ||
+          (request.resource.data.schoolId is string && request.resource.data.schoolId.size() <= 100)) &&
+        (request.resource.data.get('userEmail', null) == null ||
+          (request.resource.data.userEmail is string && request.resource.data.userEmail.size() <= 200)) &&
+        (request.resource.data.get('createdAt', '') is timestamp ||
+          (request.resource.data.get('createdAt', '') is string && request.resource.data.get('createdAt', '').size() <= 40));
+      allow read, delete: if isOwner();
+    }
+
+    // Admission enquiries from the public landing page: anyone may send one; only the owner reads them.
+    match /admissionEnquiries/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['parentName', 'childName', 'classWanted', 'phone', 'email', 'message', 'createdAt']) &&
+        request.resource.data.parentName is string && request.resource.data.parentName.size() > 0 && request.resource.data.parentName.size() <= 100 &&
+        request.resource.data.childName is string && request.resource.data.childName.size() > 0 && request.resource.data.childName.size() <= 100 &&
+        request.resource.data.classWanted is string && request.resource.data.classWanted.size() > 0 && request.resource.data.classWanted.size() <= 40 &&
+        request.resource.data.phone is string && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 20 &&
+        request.resource.data.email is string && request.resource.data.email.size() <= 120 &&
+        request.resource.data.message is string && request.resource.data.message.size() <= 1000 &&
+        request.resource.data.createdAt == request.time;
       allow read, delete: if isOwner();
     }
 
@@ -111,7 +134,11 @@ service cloud.firestore {
     match /cambridgeInterest/{id} {
       allow create: if request.resource.data.keys().hasOnly(['program', 'name', 'email', 'phone', 'createdAt']) &&
         request.resource.data.name is string && request.resource.data.name.size() <= 100 &&
-        request.resource.data.program is string && request.resource.data.program.size() <= 100;
+        request.resource.data.program is string && request.resource.data.program.size() <= 100 &&
+        request.resource.data.get('email', '') is string && request.resource.data.get('email', '').size() <= 120 &&
+        request.resource.data.get('phone', '') is string && request.resource.data.get('phone', '').size() <= 20 &&
+        (request.resource.data.get('createdAt', '') is timestamp ||
+          (request.resource.data.get('createdAt', '') is string && request.resource.data.get('createdAt', '').size() <= 40));
       allow read, delete: if isOwner();
     }
 

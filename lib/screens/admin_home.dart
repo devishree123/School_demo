@@ -324,6 +324,12 @@ class _Pill extends StatelessWidget {
 
 // ------------------------------------------------------------ HOME
 
+String _initials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return 'SA';
+  return (parts.first[0] + (parts.length > 1 ? parts.last[0] : '')).toUpperCase();
+}
+
 class _AdminDashboard extends StatelessWidget {
   const _AdminDashboard();
 
@@ -343,22 +349,25 @@ class _AdminDashboard extends StatelessWidget {
                 gradient: const LinearGradient(colors: [AppColors.teal, AppColors.navy2], begin: Alignment.topLeft, end: Alignment.bottomRight),
                 boxShadow: [BoxShadow(color: AppColors.navy2.withValues(alpha: 0.30), blurRadius: 20, offset: const Offset(0, 10))],
               ),
-              child: const Row(
+              child: Row(
                 children: [
                   CircleAvatar(
                     radius: 30,
                     backgroundColor: AppColors.gold,
-                    child: Text('SA', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                    child: Text(_initials(AuthService.profile?.name ?? ''),
+                        style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
                   ),
-                  SizedBox(width: 16),
+                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Welcome,', style: TextStyle(color: Colors.white70, fontSize: 14)),
-                        Text('School admin', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                        SizedBox(height: 2),
-                        Text('Staff, leave, payroll and reviews', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                        const Text('Welcome,', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                        Text((AuthService.profile?.name ?? '').trim().isEmpty ? 'School admin' : AuthService.profile!.name.trim(),
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 2),
+                        const Text('Staff, leave, payroll and reviews', style: TextStyle(color: Colors.white70, fontSize: 13)),
                       ],
                     ),
                   ),
@@ -546,94 +555,6 @@ class _PeoplePageState extends State<_PeoplePage> {
     try {
       await ClassSetupService.syncSchool(_schoolId);
     } catch (_) {}
-  }
-
-  /// Creates 5 sample students with logins, plus a login and a `parents` record for each
-  /// student's parent, then shows everyone's sign-in details.
-  Future<void> _addSamples() async {
-    // name, roll, PIN, age, blood group, parent's name, parent's email
-    const samples = [
-      ['Aarav Sharma', '101', '1111', '13', 'B+', 'Rajesh Sharma', 'rajesh.sharma@example.com'],
-      ['Riya Patel', '102', '2222', '13', 'O+', 'Meena Patel', 'meena.patel@example.com'],
-      ['Rohan Mehta', '103', '3333', '14', 'A+', 'Suresh Mehta', 'suresh.mehta@example.com'],
-      ['Ananya Iyer', '104', '4444', '13', 'AB+', 'Lakshmi Iyer', 'lakshmi.iyer@example.com'],
-      ['Karthik Reddy', '105', '5555', '14', 'O-', 'Venkat Reddy', 'venkat.reddy@example.com'],
-    ];
-    final lines = <String>[];
-    for (final s in samples) {
-      try {
-        final email = AuthService.studentEmail(s[0], s[1], await _schoolCode);
-        final uid = await AuthService.createLogin(email, AuthService.studentPassword(s[2]));
-        final data = <String, dynamic>{
-          'role': Roles.student,
-          'schoolId': _schoolId,
-          'name': s[0],
-          'email': email,
-          'hasLogin': true,
-          'rollNo': s[1],
-          'className': 'Class 8',
-          'section': 'B',
-          'age': int.parse(s[3]),
-          'bloodGroup': s[4],
-          'parentName': s[5],
-          'parentEmail': s[6],
-        };
-        final batch = AuthService.db.batch();
-        batch.set(AuthService.db.collection('users').doc(uid), data);
-        batch.set(AuthService.members(_schoolId).doc(uid), {...data, 'createdAt': FieldValue.serverTimestamp()});
-        await batch.commit();
-        lines.add('${s[0]}  ·  Roll ${s[1]}  ·  PIN ${s[2]}  ·  Age ${s[3]}  ·  ${s[4]}');
-      } catch (e) {
-        lines.add('${s[0]}: ${AuthService.friendly(e)}');
-      }
-      try {
-        final pw = 'Parent@${s[1]}'; // dummy password, e.g. Parent@101
-        final uid = await AuthService.createLogin(s[6], pw);
-        final data = <String, dynamic>{
-          'role': Roles.parent,
-          'schoolId': _schoolId,
-          'name': s[5],
-          'email': s[6],
-          'hasLogin': true,
-          'childName': s[0],
-          'childRollNo': s[1],
-        };
-        final batch = AuthService.db.batch();
-        batch.set(AuthService.db.collection('users').doc(uid), data);
-        batch.set(AuthService.members(_schoolId).doc(uid), {...data, 'createdAt': FieldValue.serverTimestamp()});
-        batch.set(AuthService.db.collection('parents').doc(uid), {
-          'name': s[5],
-          'email': s[6],
-          'childName': s[0],
-          'childRollNo': s[1],
-          'schoolId': _schoolId,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        await batch.commit();
-        lines.add('   Parent ${s[5]}  ·  ${s[6]}  ·  password $pw');
-      } catch (e) {
-        lines.add('   Parent ${s[5]}: ${AuthService.friendly(e)}');
-      }
-    }
-    try {
-      final n = await ParentLinkService.linkSchool(_schoolId);
-      lines.add('\nLinked $n parents to their children.');
-      await ClassSetupService.syncSchool(_schoolId);
-    } catch (e) {
-      lines.add('\nCould not update parent links and class lists: ${AuthService.friendly(e)}');
-    }
-    final code = await _schoolCode;
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Sample students and parents'),
-        content: SelectableText(
-            'Students sign in on Student login with Full name, Roll number, School code $code and PIN.\n'
-            'Parents sign in on Parent login with their email and password.\n\n${lines.join('\n')}'),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
-      ),
-    );
   }
 
   /// Edit a person's details. A student's name and roll number are part of their login, so they stay fixed.
@@ -1065,12 +986,6 @@ class _PeoplePageState extends State<_PeoplePage> {
                       icon: const Icon(Icons.person_add_alt_1_rounded),
                       label: Text('Add ${Roles.label(folder.$1).toLowerCase()}'),
                     ),
-                    if (open == Roles.student)
-                      OutlinedButton.icon(
-                        onPressed: _addSamples,
-                        icon: const Icon(Icons.group_add_rounded),
-                        label: const Text('Add 5 sample students'),
-                      ),
                   ],
                 ),
               ),

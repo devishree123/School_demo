@@ -2613,29 +2613,12 @@ class _PhotoSlotState extends State<_PhotoSlot> {
 
 /// Everything shown below the stats on Home.
 List<Widget> _homeExtras() {
-  const periods = [
-    ['09:00', 'Maths'],
-    ['09:45', 'English'],
-    ['10:30', 'Science'],
-  ];
-
   return [
     const SizedBox(height: 20),
     const _Title('Event of the week'),
     _PhotoSlot(id: 'event', icon: Icons.celebration_rounded, height: 140, label: 'Add a picture of the event'),
     const SizedBox(height: 8),
-    const _Card(
-      padding: EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Icon(Icons.event_rounded, color: AppColors.navy2),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text('Annual sports day · 12 Dec 2026', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
-          ),
-        ],
-      ),
-    ),
+    const _HomeNextEvent(),
 
     const SizedBox(height: 20),
     const _Title('Class moments', sub: 'Tap a box to add a photo'),
@@ -2653,26 +2636,7 @@ List<Widget> _homeExtras() {
 
     const SizedBox(height: 20),
     const _Title("Today's classes"),
-    _Card(
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        children: [
-          for (final p in periods)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(p[0], style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                  Text(p[1], style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
-                ],
-              ),
-            ),
-        ],
-      ),
-    ),
+    const _HomeTodayClasses(),
 
     const SizedBox(height: 20),
     const _Title('Fees', sub: 'Paid so far'),
@@ -2966,6 +2930,96 @@ class _HomeWeatherState extends State<_HomeWeather> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
+            ),
+          );
+        },
+      );
+}
+
+/// Home "Event of the week": the next upcoming school or class event, live.
+class _HomeNextEvent extends StatefulWidget {
+  const _HomeNextEvent();
+
+  @override
+  State<_HomeNextEvent> createState() => _HomeNextEventState();
+}
+
+class _HomeNextEventState extends State<_HomeNextEvent> {
+  final _stream = _parentEvents();
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<SchoolEvent>>(
+        stream: _stream,
+        builder: (context, snap) {
+          final events = [for (final e in snap.data ?? const <SchoolEvent>[]) if (!e.isExam) e];
+          final text = snap.hasError
+              ? 'Could not load events'
+              : !snap.hasData
+                  ? ''
+                  : events.isEmpty
+                      ? 'No upcoming events'
+                      : '${events.first.title} \u00B7 ${shortDate(events.first.date)}';
+          return _Card(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(Icons.event_rounded, color: AppColors.navy2),
+                const SizedBox(width: 10),
+                Expanded(child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy))),
+              ],
+            ),
+          );
+        },
+      );
+}
+
+/// Home "Today's classes": the child's periods for today from the class timetable, live.
+class _HomeTodayClasses extends StatefulWidget {
+  const _HomeTodayClasses();
+
+  @override
+  State<_HomeTodayClasses> createState() => _HomeTodayClassesState();
+}
+
+class _HomeTodayClassesState extends State<_HomeTodayClasses> {
+  final Future<LinkedChild?> _child = ParentLinkService.myChild();
+  Stream<Map<String, List<Period>>>? _week;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<LinkedChild?>(
+        future: _child,
+        builder: (context, c) {
+          final child = c.data;
+          if (child != null && child.classId.isNotEmpty) _week ??= TimetableService.watch(child.schoolId, child.classId);
+          return _Card(
+            child: StreamBuilder<Map<String, List<Period>>>(
+              stream: _week,
+              builder: (context, snap) {
+                if (c.connectionState != ConnectionState.done) return const SizedBox(height: 40);
+                if (child == null) return const Text('Your child is not linked yet.', style: TextStyle(color: AppColors.muted));
+                if (snap.hasError) return Text('Could not load the timetable: ${AuthService.friendly(snap.error!)}');
+                if (!snap.hasData) return const SizedBox(height: 40);
+                final today = snap.data![TimetableService.today()] ?? const <Period>[];
+                if (today.isEmpty) return const Text('No classes today.', style: TextStyle(color: AppColors.muted));
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final p in today)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(p.start, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                            Text(p.subject, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           );
         },

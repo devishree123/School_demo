@@ -9,6 +9,7 @@ import 'activity_screen.dart';
 import 'cambridge_screen.dart';
 import 'error_logs_screen.dart';
 import 'school_detail.dart';
+import 'enquiries_screen.dart';
 
 /// Owner-only screen. Access is controlled by the real sign-in (role "superadmin"),
 /// and by the database rules, so nobody else can read or change schools.
@@ -163,6 +164,11 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
       appBar: AppBar(
         title: const Text('Super admin: schools'),
         actions: [
+          IconButton(
+            tooltip: 'Admission enquiries',
+            icon: const Icon(Icons.how_to_reg_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdmissionEnquiriesScreen())),
+          ),
           IconButton(
             tooltip: 'Cambridge registrations',
             icon: const Icon(Icons.translate),

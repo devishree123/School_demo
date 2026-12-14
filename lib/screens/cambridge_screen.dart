@@ -1,10 +1,16 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart';
 import '../services/auth_service.dart';
 import '../theme.dart';
 import '../widgets/tilt_card.dart';
+
+/// The Cambridge programs the school offers (fixed content shown on this page).
+const cambridgePrograms = [
+  ['IELTS', 'English test for study and work abroad. Listening, reading, writing, speaking.'],
+  ['Cambridge English: First (B2)', 'Upper-intermediate English exam recognised by many schools and employers.'],
+  ['Cambridge English: Key (A2)', 'Starter English exam for younger students building basic skills.'],
+];
 
 /// Open to everyone (no sign-in): Cambridge and IELTS programs with a "Register interest" form.
 /// Each registration is saved to Firestore "cambridgeInterest" for the super admin.

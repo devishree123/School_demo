@@ -60,18 +60,6 @@ const _sections = <_Section>[
   _Section('My leave', Icons.flight_takeoff_rounded),
 ];
 
-// ----- Sample class data (replace with the real backend) -----
-
-
-
-final Map<String, int> _marks = {
-  'Sample Student': 84,
-  'Student 2': 76,
-  'Student 3': 91,
-  'Student 4': 68,
-  'Student 5': 79,
-  'Student 6': 88,
-};
 
 void _demo(BuildContext context, String text) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -2349,8 +2337,6 @@ class _LatestReview extends StatelessWidget {
 
 /// Everything shown below the stats on the teacher Home. [onOpen] jumps to a section.
 List<Widget> _teacherExtras(BuildContext context, void Function(int) onOpen) {
-  final maxMark = _marks.values.fold<int>(1, (a, m) => m > a ? m : a);
-
   return [
     const SizedBox(height: 20),
     const _Title('Quick actions', sub: 'Tap to open'),
@@ -2371,62 +2357,11 @@ List<Widget> _teacherExtras(BuildContext context, void Function(int) onOpen) {
 
     const SizedBox(height: 20),
     const _Title('To do today'),
-    _Card(
-      child: Column(
-        children: [
-          _todo(Icons.how_to_reg_rounded, 'Take class attendance', 'Class in-charge only', () => onOpen(1)),
-          const Divider(height: 18),
-          _todo(Icons.menu_book_rounded, 'Check homework submitted', '1 task posted', () => onOpen(2)),
-          const Divider(height: 18),
-          _todo(Icons.edit_note_rounded, 'Enter Maths test 1 marks', 'Out of 100', () => onOpen(3)),
-        ],
-      ),
-    ),
+    _TodayTodo(onOpen: onOpen),
 
     const SizedBox(height: 20),
-    const _Title('Class performance', sub: 'Maths test 1 marks'),
-    _Card(
-      child: SizedBox(
-        height: 150,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            for (final e in _marks.entries)
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Text('${e.value}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.navy)),
-                      const SizedBox(height: 4),
-                      TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: e.value / maxMark),
-                        duration: const Duration(milliseconds: 800),
-                        curve: Curves.easeOutCubic,
-                        builder: (_, v, _) => Container(
-                          height: 100 * v,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(colors: [AppColors.teal, AppColors.navy2], begin: Alignment.bottomCenter, end: Alignment.topCenter),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        e.key.split(' ').first,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10, color: AppColors.muted),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    ),
+    const _Title('Class performance', sub: 'Marks in your latest test'),
+    const _ClassPerformance(),
 
     const SizedBox(height: 20),
     const _Title('Upcoming', sub: 'Tests and events'),
@@ -3614,5 +3549,160 @@ class _MyLeavePageState extends State<_MyLeavePage> {
             },
           ),
         ],
+      );
+}
+
+// ------------------------------------------------------------ TEACHER HOME: live "To do today" and "Class performance"
+
+/// Today's jobs, worked out from live data: attendance not yet taken for the classes the teacher is
+/// in charge of, and tests whose marks are not published yet.
+class _TodayTodo extends StatefulWidget {
+  const _TodayTodo({required this.onOpen});
+  final void Function(int) onOpen;
+
+  @override
+  State<_TodayTodo> createState() => _TodayTodoState();
+}
+
+class _TodayTodoState extends State<_TodayTodo> {
+  final _school = AuthService.profile?.schoolId ?? '';
+  late final Future<List<(String, bool)>> _attendance = _loadAttendance();
+  late final Stream<List<Assessment>> _tests = MarksService.watchMine(_school);
+  late final Stream<List<Homework>> _homework = HomeworkService.watchMine(_school);
+
+  Future<List<(String, bool)>> _loadAttendance() async {
+    final t = await TimetableService.teacherInfo();
+    return [
+      for (final c in t.inCharge) (c, await AttendanceService.load(_school, c, DateTime.now()) != null),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => _Card(
+        child: FutureBuilder<List<(String, bool)>>(
+          future: _attendance,
+          builder: (context, att) => StreamBuilder<List<Assessment>>(
+            stream: _tests,
+            builder: (context, tests) => StreamBuilder<List<Homework>>(
+              stream: _homework,
+              builder: (context, hw) {
+                if (att.hasError || tests.hasError || hw.hasError) {
+                  return Text('Could not load: ${AuthService.friendly(att.error ?? tests.error ?? hw.error!)}');
+                }
+                if (!att.hasData || !tests.hasData || !hw.hasData) return const Center(child: CircularProgressIndicator());
+                final today = AttendanceService.dateKey(DateTime.now());
+                final postedToday = hw.data!.where((h) => h.createdAt != null && AttendanceService.dateKey(h.createdAt!) == today).length;
+                final unpublished = tests.data!.where((a) => !a.published).toList();
+                final rows = <Widget>[
+                  for (final (c, done) in att.data!)
+                    _todo(Icons.how_to_reg_rounded, done ? 'Attendance taken: ${TimetableService.labelFor(c)}' : 'Take attendance: ${TimetableService.labelFor(c)}',
+                        done ? 'Done for today' : 'Not taken yet today', () => widget.onOpen(1)),
+                  _todo(Icons.menu_book_rounded, postedToday == 0 ? 'Post homework' : 'Homework posted today',
+                      postedToday == 0 ? 'Nothing posted yet today' : '$postedToday task${postedToday == 1 ? '' : 's'} posted', () => widget.onOpen(2)),
+                  for (final a in unpublished.take(3))
+                    _todo(Icons.edit_note_rounded, 'Publish marks: ${a.name}', '${a.subject} \u00B7 ${TimetableService.labelFor(a.classId)} \u00B7 out of ${a.maxMarks}',
+                        () => widget.onOpen(3)),
+                ];
+                return Column(
+                  children: [
+                    for (final (i, r) in rows.indexed) ...[if (i > 0) const Divider(height: 18), r],
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+}
+
+/// A bar for each child's mark in the teacher's latest test that has marks entered.
+class _ClassPerformance extends StatefulWidget {
+  const _ClassPerformance();
+
+  @override
+  State<_ClassPerformance> createState() => _ClassPerformanceState();
+}
+
+class _ClassPerformanceState extends State<_ClassPerformance> {
+  final _school = AuthService.profile?.schoolId ?? '';
+  late final Future<(Assessment, List<(String, num)>)?> _data = _load();
+
+  Future<(Assessment, List<(String, num)>)?> _load() async {
+    final tests = await MarksService.watchMine(_school).first;
+    for (final a in tests.take(5)) {
+      final marks = await MarksService.marksFor(_school, a);
+      final scored = {for (final e in marks.entries) if (e.value.marks != null && !e.value.absent) e.key: e.value.marks!};
+      if (scored.isEmpty) continue;
+      final students = await AttendanceService.students(_school, a.classId);
+      final names = {for (final s in students) s.uid: s.name};
+      return (a, [for (final e in scored.entries) (names[e.key] ?? 'Student', e.value)]);
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) => _Card(
+        child: FutureBuilder<(Assessment, List<(String, num)>)?>(
+          future: _data,
+          builder: (context, snap) {
+            if (snap.hasError) return Text('Could not load marks: ${AuthService.friendly(snap.error!)}');
+            if (snap.connectionState != ConnectionState.done) return const SizedBox(height: 150, child: Center(child: CircularProgressIndicator()));
+            final d = snap.data;
+            if (d == null) return const Text('No marks entered yet. Enter marks for a test and they show here.', style: TextStyle(color: AppColors.muted));
+            final (test, rows) = d;
+            final max = test.maxMarks <= 0 ? 1 : test.maxMarks;
+            final avg = rows.fold<num>(0, (a, r) => a + r.$2) / rows.length;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${test.name} \u00B7 ${test.subject} \u00B7 ${TimetableService.labelFor(test.classId)}',
+                    style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy)),
+                Text('Class average ${avg.toStringAsFixed(1)} out of ${test.maxMarks}${test.published ? '' : ' (not published yet)'}',
+                    style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 150,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (final (name, m) in rows)
+                          SizedBox(
+                            width: 44,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text(m == m.roundToDouble() ? '${m.round()}' : m.toStringAsFixed(1),
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                const SizedBox(height: 4),
+                                TweenAnimationBuilder<double>(
+                                  tween: Tween(begin: 0, end: (m / max).clamp(0, 1).toDouble()),
+                                  duration: const Duration(milliseconds: 800),
+                                  curve: Curves.easeOutCubic,
+                                  builder: (_, v, _) => Container(
+                                    width: 28,
+                                    height: 100 * v,
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                          colors: [AppColors.teal, AppColors.navy2], begin: Alignment.bottomCenter, end: Alignment.topCenter),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(name.split(' ').first,
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: AppColors.muted)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       );
 }

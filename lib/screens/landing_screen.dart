@@ -6,6 +6,7 @@ import '../services/auth_service.dart';
 import '../theme.dart';
 import '../widgets/tilt_card.dart';
 import 'login_screen.dart';
+import 'enquiries_screen.dart';
 
 final _aboutKey = GlobalKey();
 final _academicsKey = GlobalKey();
@@ -21,15 +22,7 @@ void _go(GlobalKey k) {
   Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 800), curve: Curves.easeInOutCubic);
 }
 
-void _enquiry(BuildContext context) => showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Admission enquiry'),
-        content: const Text('The online enquiry form is coming soon. Please contact the school office to enquire about admissions.'),
-        actions: [TextButton(onPressed: () => Navigator.of(context, rootNavigator: true).pop(), child: const Text('OK'))],
-      ),
-    );
+void _enquiry(BuildContext context) => showAdmissionEnquiry(context);
 
 /// Public landing page: nav bar, rotating hero, announcements, about, portals,
 /// curriculum, counters, news, admission call-to-action and footer.

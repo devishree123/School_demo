@@ -921,6 +921,28 @@ t('admin undoes a mistaken salary payment', 'admin1', 'delete', PAY('2026-11_t1'
 t('teacher cannot read salary payments', 't1', 'get', PAY('2026-11_t1'), 'DENY');
 t('teacher cannot mark own salary paid', 't1', 'create', PAY('2026-12_t1'), 'DENY', { ...spay, recordedBy: 't1' });
 
+
+// Production: public forms (error reports, admission enquiries, Cambridge interest) accept only sensible data
+const errLog = { message: 'TypeError: x', stack: 'at y', where: 'parent home', role: 'parent', schoolId: S, userEmail: 'p@x.com', createdAt: '2026-12-14T10:00:00Z' };
+t('app sends an error report', 'p1', 'create', 'errorLogs/e9', 'ALLOW', errLog);
+t('signed-out visitor sends an error report', null, 'create', 'errorLogs/e9', 'ALLOW', { ...errLog, role: 'signed-out', schoolId: null, userEmail: null });
+t('error report cannot carry other fields', null, 'create', 'errorLogs/e9', 'DENY', { ...errLog, spam: 'x' });
+t('error report message cannot be huge', null, 'create', 'errorLogs/e9', 'DENY', { ...errLog, message: 'x'.repeat(2001) });
+t('error reports cannot be read by an admin', 'admin1', 'get', 'errorLogs/e1', 'DENY');
+const enq = { parentName: 'Meena', childName: 'Arun', classWanted: 'Class 6', phone: '9876543210', email: '', message: '', createdAt: NOW };
+t('visitor sends an admission enquiry', null, 'create', 'admissionEnquiries/q1', 'ALLOW', enq);
+t('enquiry needs a phone number', null, 'create', 'admissionEnquiries/q1', 'DENY', { ...enq, phone: '' });
+t('enquiry needs the child name', null, 'create', 'admissionEnquiries/q1', 'DENY', { ...enq, childName: '' });
+t('enquiry cannot carry other fields', null, 'create', 'admissionEnquiries/q1', 'DENY', { ...enq, status: 'admitted' });
+t('enquiry time must be the server time', null, 'create', 'admissionEnquiries/q1', 'DENY', { ...enq, createdAt: '2020-01-01T00:00:00Z' });
+t('visitor cannot read enquiries', null, 'get', 'admissionEnquiries/q1', 'DENY');
+t('school admin cannot read enquiries', 'admin1', 'get', 'admissionEnquiries/q1', 'DENY');
+t('owner reads enquiries', 'owner', 'get', 'admissionEnquiries/q1', 'ALLOW');
+t('enquiries cannot be changed', 'owner', 'update', 'admissionEnquiries/q1', 'DENY', enq);
+const cam = { program: 'IELTS', name: 'Arun', email: 'a@x.com', phone: '9876543210', createdAt: '2026-12-14T10:00:00Z' };
+t('visitor registers Cambridge interest', null, 'create', 'cambridgeInterest/c1', 'ALLOW', cam);
+t('Cambridge phone cannot be huge', null, 'create', 'cambridgeInterest/c1', 'DENY', { ...cam, phone: '9'.repeat(50) });
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();

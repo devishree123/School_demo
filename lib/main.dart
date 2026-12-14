@@ -201,7 +201,7 @@ class _ProfileLoaderState extends State<_ProfileLoader> {
   }
 }
 
-// ---- Indian-style home screen (old version kept below as _OldRoleSelectScreen) ----
+// ---- Indian-style home screen ----
 const _saffron = Color(0xFFFF9933);
 const _indiaGreen = Color(0xFF138808);
 const _deepBlue = Color(0xFF1A237E);
@@ -412,64 +412,6 @@ class _Feature extends StatelessWidget {
           ],
         ),
       );
-}
-
-class _OldRoleSelectScreen extends StatelessWidget {
-  const _OldRoleSelectScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    final roles = <_Role>[
-      _Role(Roles.parent, 'Parent', 'Attendance, homework, fees, report card', Icons.family_restroom, AppColors.teal),
-      _Role(Roles.student, 'Student', 'Classroom, AI insights, tests, reviews', Icons.school, AppColors.teal2),
-      _Role(Roles.schoolAdmin, 'School admin', 'Staff, leave, payroll, reviews', Icons.badge, AppColors.navy2),
-      _Role(Roles.teacher, 'Teacher', 'Attendance, homework, marks, messages', Icons.co_present, AppColors.teal),
-    ];
-
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [AppColors.navy, AppColors.navy2, AppColors.teal],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 24),
-                const Text('School Platform', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                Text('One app for every school. Choose your role to sign in.', style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 15)),
-                const SizedBox(height: 28),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1240),
-                      child: GridView(
-                        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 400,
-                          mainAxisExtent: 250,
-                          mainAxisSpacing: 14,
-                          crossAxisSpacing: 14,
-                        ),
-                        children: roles.map((r) => _RoleTile(role: r)).toList(),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _Role {
