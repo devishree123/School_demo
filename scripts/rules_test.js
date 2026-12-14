@@ -656,6 +656,20 @@ t('signed-out visitor cannot read the school', null, 'get', `schools/${S}`, 'DEN
 t('signed-out visitor cannot read login records', null, 'get', `schools/${S}/members/s1`, 'DENY');
 t('student of another school cannot read this student', 'x1', 'get', 'users/s1', 'DENY');
 
+
+// Student point 2: home page with live stats and today's classes (everything the home page reads)
+t('student sees own class exam', 's2', 'get', `schools/${S}/events/e1`, 'ALLOW');
+t('student reads own homework done status', 's1', 'get', `schools/${S}/homeworkStatus/hw1_s1`, 'ALLOW');
+t('student cannot read another child done status', 's2', 'get', `schools/${S}/homeworkStatus/hw1_s1`, 'DENY');
+t('student reads own focus time', 's1', 'get', `schools/${S}/focusSessions/fs3`, 'ALLOW');
+t('student reads own class daily attendance', 's1', 'get', `schools/${S}/attendance/${C8}_2026-12-07`, 'ALLOW');
+t('student cannot read another class daily attendance', 's2', 'get', `schools/${S}/attendance/${C8}_2026-12-07`, 'DENY');
+t('student reads a published test of own class', 's1', 'get', `schools/${S}/assessments/a1`, 'ALLOW');
+t('student cannot read an unpublished test', 's1', 'get', `schools/${S}/assessments/a2`, 'DENY');
+t('student cannot read a teacher profile', 's1', 'get', 'users/t1', 'DENY');
+t('student cannot read the parent profile', 's1', 'get', 'users/p1', 'DENY');
+t('student cannot change own focus time', 's1', 'update', `schools/${S}/focusSessions/fs3`, 'DENY', merged(`schools/${S}/focusSessions/fs3`, { minutes: 600 }));
+
 // ---------------------------------------------------------------- run
 function token() {
   return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
