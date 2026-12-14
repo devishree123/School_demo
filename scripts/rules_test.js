@@ -380,6 +380,19 @@ t('student cannot mark another person alerts read', 's1', 'create', `schools/${S
 t('student marks own alerts read', 's1', 'create', `schools/${S}/notificationSeen/s1`, 'ALLOW', { seenAt: NOW });
 t('student of other school cannot read this school', 'x1', 'get', `schools/${S}`, 'DENY');
 
+// Parent point 6: parents read teachers' reviews of their own child, and nothing more
+const SR = `schools/${S}/studentReviews/r1`;
+const goodReview = { studentUid: 's2', studentName: 'Ravi', classId: C9, teacherUid: 't2', teacherName: 'T2', subject: 'Science',
+  category: 'Academics', rating: 5, text: 'Very good' };
+t('parent reads teacher review of own child', 'p2', 'get', SR, 'ALLOW');
+t('parent cannot read review of another child', 'p1', 'get', SR, 'DENY');
+t('parent cannot write a review of own child', 'p2', 'create', `schools/${S}/studentReviews/r9`, 'DENY', { ...goodReview, teacherUid: 'p2' });
+t('parent cannot change a review of own child', 'p2', 'update', SR, 'DENY', goodReview);
+t('parent cannot delete a review of own child', 'p2', 'delete', SR, 'DENY');
+t('teacher of class writes a review', 't2', 'create', `schools/${S}/studentReviews/r9`, 'ALLOW', goodReview);
+t('teacher cannot review a child not in their class', 't1', 'create', `schools/${S}/studentReviews/r9`, 'DENY', { ...goodReview, teacherUid: 't1' });
+t('student reads review of self', 's2', 'get', SR, 'ALLOW');
+
 // Parents see test scores; teachers see focus time
 t('teacher reads focus time of own class', 't1', 'get', `schools/${S}/focusSessions/fs3`, 'ALLOW');
 t('teacher of other class cannot read focus time', 't2', 'get', `schools/${S}/focusSessions/fs3`, 'DENY');
