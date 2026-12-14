@@ -406,6 +406,17 @@ t('parent cannot read key when results closed', 'p1', 'get', K('q2'), 'DENY');
 t('parent cannot read key before child sends it', 'p1', 'get', K('q3'), 'DENY');
 t('parent of other class cannot read key', 'p2', 'get', K('q1'), 'DENY');
 
+// Parent point 7: progress, badges, test scores and focus time are read-only for parents
+t('parent reads child test answers', 'p1', 'get', SUB('q1_s1'), 'ALLOW');
+t('other parent cannot read child test answers', 'p2', 'get', SUB('q1_s1'), 'DENY');
+t('parent cannot send a test for the child', 'p1', 'create', SUB('q3_s1'), 'DENY', sub);
+t('parent cannot change child test answers', 'p1', 'update', SUB('q1_s1'), 'DENY', merged(SUB('q1_s1'), { answers: [0] }));
+t('parent cannot delete child test answers', 'p1', 'delete', SUB('q1_s1'), 'DENY');
+t('parent cannot add focus time for the child', 'p1', 'create', `schools/${S}/focusSessions/fs9`, 'DENY', { ...focus, classId: C8 });
+t('parent cannot change child focus time', 'p1', 'update', `schools/${S}/focusSessions/fs3`, 'DENY', merged(`schools/${S}/focusSessions/fs3`, { minutes: 90 }));
+t('parent cannot change child marks', 'p1', 'update', `schools/${S}/marks/a1_s1`, 'DENY', merged(`schools/${S}/marks/a1_s1`, { marks: 100 }));
+t('parent cannot change child attendance', 'p1', 'update', `schools/${S}/studentAttendance/s1_2026-12`, 'DENY', merged(`schools/${S}/studentAttendance/s1_2026-12`, { days: { 7: 'Present', 8: 'Present' } }));
+
 // A teacher who is class teacher of two classes
 t('class teacher of two classes reads second class homework', 't3', 'get', `schools/${S}/homework/hw1`, 'ALLOW');
 t('class teacher of two classes posts homework to second class', 't3', 'create', `schools/${S}/homework/hw2`, 'ALLOW', { ...hw, classId: C9, teacherUid: 't3' });
