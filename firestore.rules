@@ -157,6 +157,16 @@ service cloud.firestore {
       allow read: if isOwner() || isMemberOf(schoolId);
       allow write: if isOwner();
 
+      // A school admin edits only their own school's profile: name, logo (a small base64 picture) and contact details.
+      // Code, plan, student limit, active switch and admin email stay with the owner.
+      allow update: if isAdminOf(schoolId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'logo', 'phone', 'address', 'contactEmail']) &&
+        request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80 &&
+        request.resource.data.get('logo', '') is string && request.resource.data.get('logo', '').size() <= 200000 &&
+        request.resource.data.get('phone', '') is string && request.resource.data.get('phone', '').size() <= 30 &&
+        request.resource.data.get('address', '') is string && request.resource.data.get('address', '').size() <= 200 &&
+        request.resource.data.get('contactEmail', '') is string && request.resource.data.get('contactEmail', '').size() <= 100;
+
       // Activity feed: any signed-in person of the school adds their own entries;
       // only that school's admin (or the owner) reads. Entries cannot be edited or deleted.
       match /activity/{id} {

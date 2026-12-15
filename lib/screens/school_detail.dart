@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../theme.dart';
+import 'school_profile.dart';
 
 const _roleApps = <(String role, String title, IconData icon)>[
   (Roles.parent, 'Parents App', Icons.family_restroom),
@@ -21,7 +22,16 @@ class SchoolDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = (school['name'] ?? '') as String;
     return Scaffold(
-      appBar: AppBar(title: Text(name)),
+      appBar: AppBar(
+        title: Text(name),
+        actions: [
+          IconButton(
+            tooltip: 'School name and logo',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => showSchoolProfileDialog(context, schoolId),
+          ),
+        ],
+      ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: AuthService.members(schoolId).snapshots(),
         builder: (context, snap) {

@@ -25,6 +25,7 @@ import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../services/weather_service.dart';
 import '../theme.dart';
+import '../widgets/school_brand_widgets.dart';
 import '../widgets/bus_map.dart';
 import '../widgets/chat_view.dart';
 import '../widgets/events_view.dart';
@@ -290,15 +291,15 @@ class _TopBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [BoxShadow(color: AppColors.teal.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
             ),
-            child: const Icon(Icons.school, color: Colors.white),
+            child: const Center(child: SchoolLogoBox()),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('School Platform', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                Text('PARENT APP', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: AppColors.teal)),
+                const SchoolNameText(style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                const Text('PARENT APP', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: AppColors.teal)),
               ],
             ),
           ),

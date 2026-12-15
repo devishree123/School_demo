@@ -7,6 +7,7 @@ import '../services/activity_log.dart';
 import '../services/auth_service.dart';
 import '../services/bus_service.dart';
 import '../theme.dart';
+import '../widgets/school_brand_widgets.dart';
 import '../widgets/bus_map.dart';
 
 /// The bus driver's app: pick the bus, start the trip, and parents see the bus live. End the trip when done.
@@ -78,6 +79,12 @@ class _DriverHomeState extends State<DriverHome> {
           builder: (context, snap) => ListView(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 80),
             children: [
+              Row(children: [
+                const SizedBox(width: 44, height: 44, child: Center(child: SchoolLogoBox())),
+                const SizedBox(width: 10),
+                const Expanded(child: SchoolNameText(style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.teal))),
+              ]),
+              const SizedBox(height: 12),
               Text(name.isEmpty ? 'Bus driver' : 'Hello, $name',
                   style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.navy)),
               const SizedBox(height: 4),

@@ -9,6 +9,8 @@ import 'activity_screen.dart';
 import 'cambridge_screen.dart';
 import 'error_logs_screen.dart';
 import 'school_detail.dart';
+import 'school_profile.dart';
+import '../widgets/school_brand_widgets.dart';
 import 'enquiries_screen.dart';
 
 /// Owner-only screen. Access is controlled by the real sign-in (role "superadmin"),
@@ -37,6 +39,10 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     final adminName = TextEditingController();
     final adminEmail = TextEditingController();
     final adminPassword = TextEditingController();
+    final phone = TextEditingController();
+    final address = TextEditingController();
+    final contactEmail = TextEditingController();
+    String logo = '';
     String plan = 'Growth';
     String? error;
     bool busy = false;
@@ -68,6 +74,10 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                 'city': city.text.trim(),
                 'plan': plan,
                 'studentLimit': int.tryParse(students.text.trim()) ?? 0,
+                'phone': phone.text.trim(),
+                'address': address.text.trim(),
+                'contactEmail': contactEmail.text.trim(),
+                if (logo.isNotEmpty) 'logo': logo,
                 'code': _codeFor(name.text),
                 'adminEmail': adminEmail.text.trim(),
                 'active': true,
@@ -107,6 +117,14 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                   children: [
                     TextField(controller: name, decoration: const InputDecoration(labelText: 'School name')),
                     TextField(controller: city, decoration: const InputDecoration(labelText: 'City')),
+                    TextField(controller: address, decoration: const InputDecoration(labelText: 'Address')),
+                    TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Office phone')),
+                    TextField(
+                        controller: contactEmail,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(labelText: 'Office email')),
+                    const SizedBox(height: 10),
+                    LogoField(value: logo, onChanged: (v) => setD(() => logo = v)),
                     TextField(
                       controller: students,
                       keyboardType: TextInputType.number,
@@ -234,11 +252,7 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                                 MaterialPageRoute(builder: (_) => SchoolDetailScreen(schoolId: d.id, school: s)),
                               ),
                               isThreeLine: true,
-                              leading: CircleAvatar(
-                                backgroundColor: AppColors.tealSoft,
-                                child: Text(name.isEmpty ? '?' : name.substring(0, 1),
-                                    style: const TextStyle(color: AppColors.teal, fontWeight: FontWeight.w700)),
-                              ),
+                              leading: SchoolAvatar(school: s),
                               title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
                               subtitle: Text(
                                 '${s['city'] ?? ''} · ${s['plan'] ?? ''} plan · up to ${s['studentLimit'] ?? 0} students\n'

@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
+import 'school_brand.dart';
+
 /// The six kinds of login in the platform.
 class Roles {
   static const superAdmin = 'superadmin';
@@ -115,6 +117,7 @@ class AuthService {
 
   static Future<void> signOut() async {
     profile = null;
+    SchoolBrand.reset();
     await _auth.signOut();
   }
 
@@ -139,6 +142,7 @@ class AuthService {
     if (p.schoolId != null) {
       final s = await db.collection('schools').doc(p.schoolId).get();
       if (s.exists && s.data()?['active'] == false) throw SchoolSuspended();
+      SchoolBrand.load(s.data());
     }
     profile = p;
     return p;

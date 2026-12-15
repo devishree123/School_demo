@@ -5,6 +5,7 @@ import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import 'student_extras.dart';
 import '../theme.dart';
+import '../widgets/school_brand_widgets.dart';
 import '../widgets/notifications_view.dart';
 
 class StudentHome extends StatefulWidget {
@@ -185,15 +186,15 @@ class _StudentTopBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [BoxShadow(color: AppColors.teal.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
             ),
-            child: const Icon(Icons.school, color: Colors.white),
+            child: const Center(child: SchoolLogoBox()),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('School Platform', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                Text('STUDENT APP', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: AppColors.teal)),
+                const SchoolNameText(style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                const Text('STUDENT APP', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: AppColors.teal)),
               ],
             ),
           ),

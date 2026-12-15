@@ -32,7 +32,7 @@ const db = {
   'users/s1': { role: 'student', schoolId: S, classId: C8, parentUid: 'p1', name: 'Asha' },
   'users/x1': { role: 'student', schoolId: 'sch2', classId: C8, name: 'Outsider' },
   'users/s2': { role: 'student', schoolId: S, classId: C9, parentUid: 'p2', name: 'Ravi' },
-  [`schools/${S}`]: { name: 'ABC' },
+  [`schools/${S}`]: { name: 'ABC', code: 'ABC639', plan: 'Growth', active: true },
   [`schools/${S}/staff/o1`]: { name: 'Front office', job: 'Office', phone: '' },
   [`schools/${S}/staffAttendance/2026-12-13`]: { date: '2026-12-13', present: { t1: true, o1: false }, markedBy: 'admin1' },
   [`schools/${S}/staffLeave/sl1`]: { staffUid: 't1', staffName: 'T1', from: '2026-12-20', to: '2026-12-21', days: 2, reason: 'Wedding', status: 'pending' },
@@ -632,6 +632,21 @@ t('no location for a bus that does not exist', 't1', 'create', `schools/${S}/bus
 t('attendant cannot delete the location', 't1', 'delete', BL, 'DENY');
 t('attendant cannot change bus riders', 't1', 'update', `schools/${S}/buses/b1`, 'DENY', merged(`schools/${S}/buses/b1`, { studentUids: [] }));
 t('teacher reads the bus', 't2', 'get', `schools/${S}/buses/b1`, 'ALLOW');
+// School profile: name and logo
+const SCH = `schools/${S}`;
+const sch = { name: 'ABC', code: 'ABC639', plan: 'Growth', active: true };
+t('admin sets the school logo', 'admin1', 'update', SCH, 'ALLOW', { ...sch, logo: 'iVBORw0KGgo=', phone: '9000000000' });
+t('admin renames the school', 'admin1', 'update', SCH, 'ALLOW', { ...sch, name: 'ABC Public School' });
+t('admin cannot blank the school name', 'admin1', 'update', SCH, 'DENY', { ...sch, name: '' });
+t('logo must be text', 'admin1', 'update', SCH, 'DENY', { ...sch, logo: 12345 });
+t('admin cannot change the plan', 'admin1', 'update', SCH, 'DENY', { ...sch, plan: 'Premium' });
+t('admin cannot change the school code', 'admin1', 'update', SCH, 'DENY', { ...sch, code: 'NEW999' });
+t('admin cannot switch the school off', 'admin1', 'update', SCH, 'DENY', { ...sch, active: false });
+t('admin of another school cannot change the logo', 'admin2', 'update', SCH, 'DENY', { ...sch, logo: 'iVBORw0KGgo=' });
+t('teacher cannot change the logo', 't1', 'update', SCH, 'DENY', { ...sch, logo: 'iVBORw0KGgo=' });
+t('owner sets the logo and details', 'owner', 'update', SCH, 'ALLOW', { ...sch, logo: 'iVBORw0KGgo=', address: 'Chennai' });
+t('teacher reads the school (name and logo)', 't1', 'get', SCH, 'ALLOW');
+t('driver reads the school (name and logo)', 'd1', 'get', SCH, 'ALLOW');
 // Bus driver login
 const BL3 = `schools/${S}/busLocations/b3`;
 t('driver reads own bus', 'd1', 'get', `schools/${S}/buses/b3`, 'ALLOW');

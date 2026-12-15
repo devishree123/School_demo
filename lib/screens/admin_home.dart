@@ -11,11 +11,14 @@ import '../services/staff_service.dart';
 import '../services/activity_log.dart';
 import '../services/teacher_review_service.dart';
 import '../services/timetable_service.dart';
+import '../services/school_brand.dart';
 import '../theme.dart';
+import '../widgets/school_brand_widgets.dart';
 import '../widgets/events_view.dart';
 import '../widgets/motion.dart';
 import 'activity_screen.dart';
 import 'bulk_import_dialog.dart';
+import 'school_profile.dart';
 
 part 'admin_staff.dart';
 
@@ -46,6 +49,7 @@ const _sections = <_Section>[
   _Section('Events & exams', Icons.event_note_rounded),
   _Section('Fees', Icons.currency_rupee_rounded),
   _Section('Buses', Icons.directions_bus_rounded),
+  _Section('School profile', Icons.badge_rounded),
 ];
 
 class AdminHome extends StatefulWidget {
@@ -86,6 +90,8 @@ class _AdminHomeState extends State<AdminHome> {
         return const _FeesPage();
       case 12:
         return const _BusesPage();
+      case 13:
+        return const SchoolProfilePage();
       default:
         return ActivityFeed(schoolId: AuthService.profile?.schoolId);
     }
@@ -181,15 +187,15 @@ class _TopBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [BoxShadow(color: AppColors.teal.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
             ),
-            child: const Icon(Icons.school, color: Colors.white),
+            child: const Center(child: SchoolLogoBox()),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('School Platform', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                Text('SCHOOL ADMIN', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: AppColors.teal)),
+                const SchoolNameText(style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                const Text('SCHOOL ADMIN', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: AppColors.teal)),
               ],
             ),
           ),
@@ -377,6 +383,7 @@ class _AdminDashboard extends StatelessWidget {
             ),
           ),
         ),
+        const _SetupChecklist(),
         const SizedBox(height: 14),
         GridView.count(
           shrinkWrap: true,
@@ -2028,4 +2035,63 @@ class _BusesPageState extends State<_BusesPage> {
           ),
         ],
       );
+}
+
+
+/// Shown on a new school's home page until the basics are set up: logo, classes, teachers, students, parents.
+class _SetupChecklist extends StatelessWidget {
+  const _SetupChecklist();
+
+  @override
+  Widget build(BuildContext context) {
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId == null) return const SizedBox.shrink();
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: AuthService.members(schoolId).snapshots(),
+      builder: (context, people) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: AuthService.db.collection('schools').doc(schoolId).collection('classes').snapshots(),
+        builder: (context, classes) => ValueListenableBuilder<int>(
+          valueListenable: SchoolBrand.changed,
+          builder: (context, _, _) {
+            if (!people.hasData || !classes.hasData) return const SizedBox.shrink();
+            int count(String role) => people.data!.docs.where((d) => d.data()['role'] == role).length;
+            final steps = <(bool, String, String)>[
+              (SchoolBrand.logo != null, 'Add your school logo', 'School profile in the menu'),
+              (classes.data!.docs.isNotEmpty, 'Create your classes', 'Classes & teachers'),
+              (count(Roles.teacher) > 0, 'Add your teachers', 'People & logins > Teachers App (or import an Excel file)'),
+              (count(Roles.student) > 0, 'Add your students', 'People & logins > Students App (or import an Excel file)'),
+              (count(Roles.parent) > 0, 'Add parents and link them to their children', 'People & logins > Parents App'),
+            ];
+            final done = steps.where((x) => x.$1).length;
+            if (done == steps.length) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: _Card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Set up your school · $done of ${steps.length} done',
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy, fontSize: 16)),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(value: done / steps.length, minHeight: 6, borderRadius: BorderRadius.circular(6)),
+                    const SizedBox(height: 8),
+                    for (final st in steps)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(st.$1 ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+                            color: st.$1 ? AppColors.success : AppColors.muted),
+                        title: Text(st.$2,
+                            style: TextStyle(fontWeight: FontWeight.w600, decoration: st.$1 ? TextDecoration.lineThrough : null)),
+                        subtitle: st.$1 ? null : Text(st.$3),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
