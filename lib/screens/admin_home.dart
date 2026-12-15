@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets/events_view.dart';
 import '../widgets/motion.dart';
 import 'activity_screen.dart';
+import 'bulk_import_dialog.dart';
 
 part 'admin_staff.dart';
 
@@ -985,6 +986,29 @@ class _PeoplePageState extends State<_PeoplePage> {
                       onPressed: () => _add(open!),
                       icon: const Icon(Icons.person_add_alt_1_rounded),
                       label: Text('Add ${Roles.label(folder.$1).toLowerCase()}'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final code = await _schoolCode;
+                        if (!context.mounted) return;
+                        await showBulkImport(
+                        context,
+                        role: open!,
+                        schoolId: _schoolId,
+                        schoolCode: code,
+                        existingEmails: {
+                          for (final d in docs) '${d.data()['email'] ?? ''}'.toLowerCase(),
+                        }..remove(''),
+                        onDone: _syncPeople,
+                        );
+                      },
+                      icon: const Icon(Icons.upload_file_rounded),
+                      label: const Text('Import from Excel'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => downloadImportTemplate(context, open!),
+                      icon: const Icon(Icons.download_rounded),
+                      label: const Text('Download template'),
                     ),
                   ],
                 ),

@@ -23,7 +23,7 @@ const db = getFirestore();
 const ID_DOMAIN = '@students.schoolplatform.app';
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 // Must match AuthService.studentEmail / studentPassword in lib/services/auth_service.dart
-const studentEmail = (name, roll, code) => `${slug(name)}.${slug(roll)}.${slug(code)}${ID_DOMAIN}`;
+const studentEmail = (name, roll, code) => `${slug(name)}.${slug(roll)}${ID_DOMAIN}`;
 const studentPassword = (pin) => `pin-${pin.trim()}`;
 
 // name, roll, PIN, age, blood group, parent's name, parent's email

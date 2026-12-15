@@ -15,7 +15,8 @@ const db = getFirestore();
 const auth = getAuth();
 const ID_DOMAIN = '@students.schoolplatform.app';
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
-const studentEmail = (name, roll, code) => `${slug(name)}.${slug(roll)}.${slug(code)}${ID_DOMAIN}`;
+const NOCODE = process.argv.includes('--nocode'); // login = name.roll (no school code)
+const studentEmail = (name, roll, code) => `${slug(name)}.${slug(roll)}${NOCODE ? '' : '.' + slug(code)}${ID_DOMAIN}`;
 
 (async () => {
   const [schoolId] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
