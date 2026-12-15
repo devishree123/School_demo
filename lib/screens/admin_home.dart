@@ -18,6 +18,7 @@ import '../widgets/events_view.dart';
 import '../widgets/motion.dart';
 import 'activity_screen.dart';
 import 'bulk_import_dialog.dart';
+import 'reports_page.dart';
 import 'school_profile.dart';
 
 part 'admin_staff.dart';
@@ -50,6 +51,7 @@ const _sections = <_Section>[
   _Section('Fees', Icons.currency_rupee_rounded),
   _Section('Buses', Icons.directions_bus_rounded),
   _Section('School profile', Icons.badge_rounded),
+  _Section('Reports', Icons.summarize_rounded),
 ];
 
 class AdminHome extends StatefulWidget {
@@ -92,6 +94,8 @@ class _AdminHomeState extends State<AdminHome> {
         return const _BusesPage();
       case 13:
         return const SchoolProfilePage();
+      case 14:
+        return const ReportsPage();
       default:
         return ActivityFeed(schoolId: AuthService.profile?.schoolId);
     }

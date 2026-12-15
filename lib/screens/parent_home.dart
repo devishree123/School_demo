@@ -24,7 +24,10 @@ import '../services/quiz_service.dart';
 import '../services/review_service.dart';
 import '../services/timetable_service.dart';
 import '../services/weather_service.dart';
+import '../services/report_export.dart';
+import '../services/school_brand.dart';
 import '../theme.dart';
+import 'reports_page.dart' show saveExport;
 import '../widgets/school_brand_widgets.dart';
 import '../widgets/bus_map.dart';
 import '../widgets/chat_view.dart';
@@ -991,6 +994,21 @@ class _ReportPageState extends State<_ReportPage> {
 
   static String _fmt(num n) => n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(1);
 
+  /// The child's report card for [term] as a PDF, made on this device.
+  Future<void> _downloadPdf(String term, List<ReportRow> rows) async {
+    final child = await _child;
+    if (child == null || !mounted) return;
+    final label = '${child.data['className'] ?? ''} ${child.data['section'] ?? ''}'.trim();
+    try {
+      final bytes = await ReportExport.reportCardsPdf(
+          SchoolBrand.name, SchoolBrand.logo, label, term, [CardData(name: child.name, rollNo: child.rollNo, rows: rows)]);
+      if (!mounted) return;
+      await saveExport(context, 'report_card_${ReportExport.fileSafe(child.name)}_${ReportExport.fileSafe(term)}.pdf', bytes, ReportExport.pdfType);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not make the PDF: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<LinkedChild?>(
@@ -1045,6 +1063,15 @@ class _ReportPageState extends State<_ReportPage> {
           children: [
             for (final t in terms) ChoiceChip(label: Text(t), selected: t == term, onSelected: (_) => setState(() => _term = t)),
           ],
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () => _downloadPdf(term, rows),
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+            label: const Text('Download PDF'),
+          ),
         ),
         const SizedBox(height: 12),
         RiseIn(
