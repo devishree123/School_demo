@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/bulk_import.dart';
+import '../services/onboarding.dart';
 import '../theme.dart';
 
 const _xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -39,7 +40,8 @@ Future<void> showBulkImport(
   List<ImportRow> rows;
   try {
     final table = BulkImport.readTable(await file.readAsBytes(), file.extension ?? '');
-    rows = BulkImport.check(table, role, schoolCode: schoolCode, existingEmails: existingEmails);
+    final ctx = await Onboarding.load(schoolId);
+    rows = BulkImport.check(table, role, schoolCode: schoolCode, existingEmails: existingEmails, context: ctx);
   } on FormatException catch (e) {
     if (context.mounted) _message(context, 'Cannot read ${file.name}', e.message);
     return;

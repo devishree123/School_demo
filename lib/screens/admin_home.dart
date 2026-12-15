@@ -6,6 +6,7 @@ import '../services/bus_service.dart';
 import '../services/class_setup_service.dart';
 import '../services/event_service.dart';
 import '../services/fee_service.dart';
+import '../services/onboarding.dart';
 import '../services/parent_link_service.dart';
 import '../services/staff_service.dart';
 import '../services/activity_log.dart';
@@ -388,6 +389,7 @@ class _AdminDashboard extends StatelessWidget {
           ),
         ),
         const _SetupChecklist(),
+        const _NeedsAttention(),
         const SizedBox(height: 14),
         GridView.count(
           shrinkWrap: true,
@@ -572,8 +574,6 @@ class _PeoplePageState extends State<_PeoplePage> {
 
   /// Edit a person's details. A student's name and roll number are part of their login, so they stay fixed.
   Future<void> _edit(Map<String, dynamic> m) async {
-    final code = await _schoolCode;
-    if (!mounted) return;
     final isStudent = m['role'] == Roles.student;
     final hasLogin = m['hasLogin'] == true;
     final name = TextEditingController(text: '${m['name'] ?? ''}');
@@ -604,7 +604,7 @@ class _PeoplePageState extends State<_PeoplePage> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(color: _pink, borderRadius: BorderRadius.circular(12)),
                     child: SelectableText(
-                      'Student login\nFull name: ${m['name']}\nRoll number: ${m['rollNo'] ?? ''}\nSchool code: $code\nPIN: set by you when added (kept secret)',
+                      'Student login\nFull name: ${m['name']}\nRoll number: ${m['rollNo'] ?? ''}\nPIN: set by you when added (kept secret)',
                       style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w600, height: 1.5),
                     ),
                   ),
@@ -615,8 +615,8 @@ class _PeoplePageState extends State<_PeoplePage> {
                       labelText: 'Full name', helperText: isStudent && hasLogin ? 'Fixed: the student signs in with this name' : null),
                 ),
                 if (isStudent) ...[
-                  TextField(controller: className, decoration: const InputDecoration(labelText: 'Class (for example Class 8)')),
-                  TextField(controller: section, decoration: const InputDecoration(labelText: 'Section (for example B)')),
+                  TextField(controller: className, decoration: const InputDecoration(labelText: 'Class * (for example Class 8)')),
+                  TextField(controller: section, decoration: const InputDecoration(labelText: 'Section * (for example B)')),
                   ..._studentDetailFields(age, blood, (v) => setD(() => blood = v), parentName, parentEmail),
                 ],
                 if (error != null)
@@ -635,7 +635,18 @@ class _PeoplePageState extends State<_PeoplePage> {
                         setD(() => error = 'Fill the name.');
                         return;
                       }
-                      final detailError = isStudent ? _checkStudentDetails(age.text, parentEmail.text) : null;
+                      final detailError = isStudent
+                          ? Onboarding.studentProblem(
+                              name: name.text,
+                              rollNo: '${m['rollNo'] ?? ''}',
+                              className: className.text,
+                              section: section.text,
+                              parentName: parentName.text,
+                              parentEmail: parentEmail.text,
+                              age: age.text,
+                              bloodGroup: blood ?? '',
+                            )
+                          : null;
                       if (detailError != null) {
                         setD(() => error = detailError);
                         return;
@@ -741,7 +752,7 @@ class _PeoplePageState extends State<_PeoplePage> {
                         error = null;
                       });
                       try {
-                        final loginEmail = AuthService.studentEmail('${m['name']}', roll.text, await _schoolCode);
+                        final loginEmail = AuthService.studentEmail('${m['name']}', roll.text);
                         final uid = await AuthService.createLogin(loginEmail, AuthService.studentPassword(pin.text));
                         final data = <String, dynamic>{
                           'role': Roles.student,
@@ -752,6 +763,10 @@ class _PeoplePageState extends State<_PeoplePage> {
                           'rollNo': roll.text.trim(),
                           'className': m['className'] ?? '',
                           'section': m['section'] ?? '',
+                          'age': m['age'],
+                          'bloodGroup': m['bloodGroup'] ?? '',
+                          'parentName': m['parentName'] ?? '',
+                          'parentEmail': m['parentEmail'] ?? '',
                         };
                         final batch = AuthService.db.batch();
                         batch.set(AuthService.db.collection('users').doc(uid), data);
@@ -792,33 +807,20 @@ class _PeoplePageState extends State<_PeoplePage> {
     TextEditingController parentEmail,
   ) =>
       [
-        TextField(controller: age, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Age')),
+        TextField(controller: age, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Age (optional)')),
         DropdownButtonFormField<String>(
           initialValue: blood,
-          decoration: const InputDecoration(labelText: 'Blood group'),
+          decoration: const InputDecoration(labelText: 'Blood group (optional)'),
           items: [for (final b in _bloodGroups) DropdownMenuItem(value: b, child: Text(b))],
           onChanged: onBlood,
         ),
-        TextField(controller: parentName, decoration: const InputDecoration(labelText: "Parent's name")),
+        TextField(controller: parentName, decoration: const InputDecoration(labelText: "Parent's name *")),
         TextField(
           controller: parentEmail,
           keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: "Parent's email"),
+          decoration: const InputDecoration(labelText: "Parent's email *"),
         ),
       ];
-
-  /// The problem with the student's age or parent's email, or null if they are fine (both are optional).
-  String? _checkStudentDetails(String age, String parentEmail) {
-    final a = age.trim();
-    if (a.isNotEmpty && (int.tryParse(a) == null || int.parse(a) < 2 || int.parse(a) > 25)) {
-      return 'Enter the age as a number between 2 and 25.';
-    }
-    final e = parentEmail.trim();
-    if (e.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e)) {
-      return "Enter a valid parent's email.";
-    }
-    return null;
-  }
 
   Map<String, dynamic> _studentDetails(String age, String? blood, String parentName, String parentEmail) => {
         'age': int.tryParse(age.trim()),
@@ -827,7 +829,37 @@ class _PeoplePageState extends State<_PeoplePage> {
         'parentEmail': parentEmail.trim().toLowerCase(),
       };
 
+  void _info(String title, String text) => showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(title),
+          content: Text(text),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+        ),
+      );
+
   Future<void> _add(String role) async {
+    final isStudent = role == Roles.student;
+    final isTeacher = role == Roles.teacher;
+    final isParent = role == Roles.parent;
+    SchoolContext ctx;
+    try {
+      ctx = await Onboarding.load(_schoolId);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AuthService.friendly(e))));
+      return;
+    }
+    if (!mounted) return;
+    // A teacher needs a class and a parent needs a child, so those must exist first.
+    if (isTeacher && ctx.classes.isEmpty) {
+      _info('Add a class first', 'A teacher must be given a class and a subject. There are no classes yet: add students (a class is made for them) or create a class under Classes & teachers.');
+      return;
+    }
+    if (isParent && ctx.students.isEmpty) {
+      _info('Add students first', 'A parent must be linked to a child. There are no students yet.');
+      return;
+    }
+
     final name = TextEditingController();
     final email = TextEditingController();
     final password = TextEditingController();
@@ -839,29 +871,48 @@ class _PeoplePageState extends State<_PeoplePage> {
     String? blood;
     final parentName = TextEditingController();
     final parentEmail = TextEditingController();
+    final subject = TextEditingController();
+    String? classId;
+    String? childUid;
+    bool inCharge = false;
     String? error;
     bool busy = false;
 
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) {
+      builder: (ctx2) => StatefulBuilder(
+        builder: (ctx2, setD) {
           Future<void> save() async {
-            // Students sign in with full name + roll number (+ school code): no email or password to set.
-            final isStudent = role == Roles.student;
-            if (name.text.trim().isEmpty ||
-                (isStudent
-                    ? (roll.text.trim().isEmpty || !RegExp(r'^\d{4,8}$').hasMatch(pin.text.trim()))
-                    : (email.text.trim().isEmpty || password.text.length < 6))) {
-              setD(() => error = isStudent
-                  ? 'Fill the full name, the roll number and a PIN of 4 to 8 digits.'
-                  : 'Fill the name, email and a password of 6 or more characters.');
-              return;
+            // Everything the app needs is required, so nobody is added without a class, a parent or a child.
+            String? problem;
+            if (name.text.trim().isEmpty) {
+              problem = 'Fill the full name.';
+            } else if (isStudent) {
+              problem = Onboarding.studentProblem(
+                name: name.text,
+                rollNo: roll.text,
+                className: className.text,
+                section: section.text,
+                parentName: parentName.text,
+                parentEmail: parentEmail.text,
+                age: age.text,
+                bloodGroup: blood ?? '',
+              );
+              if (problem == null && !RegExp(r'^\d{4,8}$').hasMatch(pin.text.trim())) problem = 'Fill a PIN of 4 to 8 digits.';
+            } else {
+              if (!Onboarding.isEmail(email.text)) {
+                problem = 'Fill a valid email.';
+              } else if (password.text.length < 6) {
+                problem = 'The password must be 6 or more characters.';
+              } else if (isTeacher) {
+                problem = Onboarding.teacherSlotProblem(ctx.classes.where((c) => c.id == classId).firstOrNull, subject.text);
+              } else if (isParent) {
+                problem = Onboarding.childLinkProblem(ctx, childUid, email.text);
+              }
             }
-            final detailError = isStudent ? _checkStudentDetails(age.text, parentEmail.text) : null;
-            if (detailError != null) {
-              setD(() => error = detailError);
+            if (problem != null) {
+              setD(() => error = problem);
               return;
             }
             setD(() {
@@ -872,7 +923,7 @@ class _PeoplePageState extends State<_PeoplePage> {
               String loginEmail = email.text.trim();
               String loginPassword = password.text;
               if (isStudent) {
-                loginEmail = AuthService.studentEmail(name.text, roll.text, await _schoolCode);
+                loginEmail = AuthService.studentEmail(name.text, roll.text);
                 loginPassword = AuthService.studentPassword(pin.text);
               }
               final uid = await AuthService.createLogin(loginEmail, loginPassword);
@@ -883,21 +934,23 @@ class _PeoplePageState extends State<_PeoplePage> {
                 'email': loginEmail,
                 'hasLogin': true,
                 if (isStudent) 'rollNo': roll.text.trim(),
-                if (role == Roles.student) 'className': className.text.trim(),
-                if (role == Roles.student) 'section': section.text.trim().toUpperCase(),
+                if (isStudent) 'className': className.text.trim(),
+                if (isStudent) 'section': section.text.trim().toUpperCase(),
                 if (isStudent) ..._studentDetails(age.text, blood, parentName.text, parentEmail.text),
               };
               final batch = AuthService.db.batch();
               batch.set(AuthService.db.collection('users').doc(uid), data);
-              batch.set(AuthService.members(_schoolId).doc(uid),{...data, 'createdAt': FieldValue.serverTimestamp()});
+              batch.set(AuthService.members(_schoolId).doc(uid), {...data, 'createdAt': FieldValue.serverTimestamp()});
               await batch.commit();
+              // The class and subject of a teacher, and the child of a parent, are saved with the person.
+              if (isTeacher) await Onboarding.assignTeacher(_schoolId, uid, classId!, subject.text, inCharge: inCharge);
+              if (isParent) await Onboarding.linkChild(_schoolId, childUid!, name.text, loginEmail);
               await _syncPeople();
-              final code = await _schoolCode;
-              if (ctx.mounted) Navigator.pop(ctx);
+              if (ctx2.mounted) Navigator.pop(ctx2);
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                   content: Text(isStudent
-                      ? '${name.text.trim()} added. They sign in with Full name "${name.text.trim()}", Roll number "${roll.text.trim()}", School code "$code" and the PIN you set.'
+                      ? '${name.text.trim()} added. They sign in with Full name "${name.text.trim()}", Roll number "${roll.text.trim()}" and the PIN you set.'
                       : '${Roles.label(role)} added. Give $loginEmail the temporary password to sign in.'),
                   duration: const Duration(seconds: 12),
                 ));
@@ -918,27 +971,61 @@ class _PeoplePageState extends State<_PeoplePage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name')),
-                    if (role != Roles.student) ...[
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('* must be filled', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                    ),
+                    TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name *')),
+                    if (!isStudent) ...[
                       TextField(
                         controller: email,
                         keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(labelText: 'Email'),
+                        decoration: const InputDecoration(labelText: 'Email *'),
                       ),
                       TextField(
                         controller: password,
-                        decoration: const InputDecoration(labelText: 'Temporary password (6 or more characters)'),
+                        decoration: const InputDecoration(labelText: 'Temporary password * (6 or more characters)'),
                       ),
                     ],
-                    if (role == Roles.student) ...[
-                      TextField(controller: roll, decoration: const InputDecoration(labelText: 'Roll number')),
+                    if (isTeacher) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: classId,
+                        decoration: const InputDecoration(labelText: 'Class *'),
+                        items: [for (final c in ctx.classes) DropdownMenuItem(value: c.id, child: Text(c.label))],
+                        onChanged: (v) => setD(() => classId = v),
+                      ),
+                      TextField(controller: subject, decoration: const InputDecoration(labelText: 'Subject * (for example Maths)')),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: inCharge,
+                        onChanged: (v) => setD(() => inCharge = v ?? false),
+                        title: const Text('Class teacher (in charge) of this class'),
+                      ),
+                    ],
+                    if (isParent)
+                      DropdownButtonFormField<String>(
+                        initialValue: childUid,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: "Parent's child *"),
+                        items: [
+                          for (final k in ctx.students)
+                            DropdownMenuItem(
+                              value: k.uid,
+                              child: Text('${k.name} · ${k.classLabel.isEmpty ? 'no class' : k.classLabel} · Roll ${k.rollNo}', overflow: TextOverflow.ellipsis),
+                            ),
+                        ],
+                        onChanged: (v) => setD(() => childUid = v),
+                      ),
+                    if (isStudent) ...[
+                      TextField(controller: roll, decoration: const InputDecoration(labelText: 'Roll number *')),
                       TextField(
                         controller: pin,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Student PIN (4 to 8 digits, kept secret)'),
+                        decoration: const InputDecoration(labelText: 'Student PIN * (4 to 8 digits, kept secret)'),
                       ),
-                      TextField(controller: className, decoration: const InputDecoration(labelText: 'Class (for example Class 8)')),
-                      TextField(controller: section, decoration: const InputDecoration(labelText: 'Section (for example B)')),
+                      TextField(controller: className, decoration: const InputDecoration(labelText: 'Class * (for example Class 8)')),
+                      TextField(controller: section, decoration: const InputDecoration(labelText: 'Section * (for example B)')),
                       ..._studentDetailFields(age, blood, (v) => setD(() => blood = v), parentName, parentEmail),
                     ],
                     if (error != null)
@@ -951,7 +1038,7 @@ class _PeoplePageState extends State<_PeoplePage> {
               ),
             ),
             actions: [
-              TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(onPressed: busy ? null : () => Navigator.pop(ctx2), child: const Text('Cancel')),
               FilledButton(
                 onPressed: busy ? null : save,
                 child: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Save'),
@@ -2095,6 +2182,98 @@ class _SetupChecklist extends StatelessWidget {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+
+/// Lists what is missing in the school's setup, so nobody is left without a class, a subject, a parent or a child:
+/// a teacher with no class, a class with no class teacher or no subject teachers, a student with no class or no
+/// parent details, a student whose parent has no login, and a parent with no child.
+class _NeedsAttention extends StatelessWidget {
+  const _NeedsAttention();
+
+  static List<(String, List<String>)> gaps(List<Map<String, dynamic>> people, List<MapEntry<String, Map<String, dynamic>>> classes) {
+    String name(Map<String, dynamic> m) => '${m['name'] ?? '?'}';
+    final teachers = people.where((m) => m['role'] == Roles.teacher);
+    final students = people.where((m) => m['role'] == Roles.student);
+    final parents = people.where((m) => m['role'] == Roles.parent);
+    final parentEmails = {for (final p in parents) '${p['email'] ?? ''}'.toLowerCase()};
+    String cls(MapEntry<String, Map<String, dynamic>> c) => TimetableService.labelFor(c.key);
+    return [
+      ('Teachers with no class or subject', [for (final t in teachers) if (((t['classes'] as List?) ?? const []).isEmpty) name(t)]),
+      ('Classes with no class teacher', [for (final c in classes) if ('${c.value['classTeacherUid'] ?? ''}'.isEmpty) cls(c)]),
+      ('Classes with no subject teachers', [for (final c in classes) if (((c.value['subjects'] as List?) ?? const []).isEmpty) cls(c)]),
+      (
+        'Students missing class, section or parent details',
+        [
+          for (final s in students)
+            if ('${s['className'] ?? ''}'.trim().isEmpty ||
+                '${s['section'] ?? ''}'.trim().isEmpty ||
+                '${s['parentName'] ?? ''}'.trim().isEmpty ||
+                '${s['parentEmail'] ?? ''}'.trim().isEmpty)
+              name(s),
+        ]
+      ),
+      (
+        "Students whose parent has no login yet (add the parent in the Parents App folder)",
+        [
+          for (final s in students)
+            if ('${s['parentEmail'] ?? ''}'.trim().isNotEmpty && !parentEmails.contains('${s['parentEmail']}'.trim().toLowerCase()))
+              '${name(s)} (${s['parentEmail']})',
+        ]
+      ),
+      ('Parents with no child linked', [for (final p in parents) if (((p['childUids'] as List?) ?? const []).isEmpty) name(p)]),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final schoolId = AuthService.profile?.schoolId;
+    if (schoolId == null) return const SizedBox.shrink();
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: AuthService.members(schoolId).snapshots(),
+      builder: (context, people) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: AuthService.db.collection('schools').doc(schoolId).collection('classes').snapshots(),
+        builder: (context, classes) {
+          if (!people.hasData || !classes.hasData) return const SizedBox.shrink();
+          final found = gaps(
+            [for (final d in people.data!.docs) d.data()],
+            [for (final d in classes.data!.docs) MapEntry(d.id, d.data())],
+          ).where((g) => g.$2.isNotEmpty).toList();
+          if (found.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: _Card(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(children: [
+                    Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text('Needs attention', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy, fontSize: 16)),
+                    ),
+                  ]),
+                  const SizedBox(height: 4),
+                  const Text('Fix these so everyone sees their class, subjects and children in their app.',
+                      style: TextStyle(color: AppColors.muted)),
+                  const SizedBox(height: 8),
+                  for (final g in found)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${g.$1} (${g.$2.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Text(g.$2.take(12).join(', ') + (g.$2.length > 12 ? ' and ${g.$2.length - 12} more' : ''),
+                            style: const TextStyle(color: AppColors.muted)),
+                      ]),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

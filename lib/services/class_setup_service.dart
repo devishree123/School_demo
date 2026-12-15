@@ -81,6 +81,52 @@ class ClassSetupService {
     await syncSchool(schoolId);
   }
 
+  /// Gives many teachers their class and subject in one go (an Excel import, or one new teacher).
+  /// Each item adds [subject] for [teacherUid] to [classId]; [inCharge] also makes them the class's in-charge.
+  /// Then syncs the school once. A subject that already has a teacher in that class is replaced, so callers
+  /// check that first (see Onboarding.teacherProblem).
+  static Future<void> assignMany(
+      String schoolId, List<({String classId, String subject, String teacherUid, bool inCharge})> items) async {
+    if (items.isEmpty) return;
+    final names = {
+      for (final d in (await AuthService.members(schoolId).where('role', isEqualTo: Roles.teacher).get()).docs)
+        d.id: '${d.data()['name'] ?? ''}',
+    };
+    final byClass = <String, List<({String classId, String subject, String teacherUid, bool inCharge})>>{};
+    for (final i in items) {
+      (byClass[i.classId] ??= []).add(i);
+    }
+    final batch = _db.batch();
+    for (final e in byClass.entries) {
+      final ref = _classes(schoolId).doc(e.key);
+      final data = (await ref.get()).data();
+      if (data == null) continue;
+      final subjects = _subjectsOf(data);
+      var inChargeUid = '${data['classTeacherUid'] ?? ''}';
+      var inChargeName = '${data['classTeacherName'] ?? ''}';
+      for (final i in e.value) {
+        subjects.removeWhere((s) => _same(s['subject'], i.subject));
+        subjects.add({'subject': i.subject.trim(), 'teacherUid': i.teacherUid, 'teacherName': names[i.teacherUid] ?? ''});
+        if (i.inCharge) {
+          inChargeUid = i.teacherUid;
+          inChargeName = names[i.teacherUid] ?? '';
+        }
+      }
+      batch.set(
+        ref,
+        {
+          'subjects': subjects,
+          'classTeacherUid': inChargeUid,
+          'classTeacherName': inChargeName,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
+    await syncSchool(schoolId);
+  }
+
   /// Brings everything in [schoolId] in step with the class documents:
   ///  - creates a class for any student whose class does not exist yet
   ///  - rebuilds each class's student list from users/{uid}.classId

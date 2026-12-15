@@ -47,9 +47,15 @@ Automated checks (already run by the developer, repeat before every release):
 - [ ] Upload a logo, change name/phone/address, Save → logo and name show in the header of every app
 
 **People & logins**
-- [ ] Add a student (name, roll number, class, section, PIN, parent email)
-- [ ] Add a teacher, a parent and a **bus driver** (email + temporary password)
+- [ ] **Mandatory details:** a student cannot be saved without class, section, parent's name and parent's email (age and blood group are optional)
+- [ ] **Mandatory details:** a teacher cannot be saved without choosing a class and typing a subject; a subject already taught in that class is refused; "Class teacher" tick makes them the in-charge
+- [ ] **Mandatory details:** a teacher cannot be added until a class exists (message says add a class first)
+- [ ] **Mandatory details:** a parent cannot be saved without choosing their child; a child that already has a parent login is refused
+- [ ] After adding a teacher, the teacher's app shows the class; after adding a parent, the parent's app shows the child
+- [ ] Add a **bus driver** (email + temporary password)
 - [ ] **Excel import** for students, teachers, parents and drivers: download template → fill → import → problems shown per row → download the sign-in sheet
+- [ ] Import: a student row missing class/section/parent is refused; a teacher row needs class, section and subject (class must exist); a parent row needs the child's name and roll number of an existing student
+- [ ] **Needs attention** card on the admin home lists teachers with no class, classes with no class teacher or subject teachers, students missing class/parent details, students whose parent has no login, parents with no child; it disappears when all are fixed
 - [ ] Importing the same file again skips people already added
 - [ ] Parent is linked to the child automatically (parent email matches)
 - [ ] Edit and remove a person
@@ -174,5 +180,5 @@ Automated checks (already run by the developer, repeat before every release):
 - [ ] Contact details and grievance officer filled in `lib/legal/school_contact.dart`
 - [ ] Lawyer has reviewed the privacy policy and terms
 - [ ] Parent consent form ready
-- [ ] Every school-data gap fixed (every teacher has a class; every class has subject teachers)
+- [ ] The admin home "Needs attention" card is empty (every teacher has a class, every class has a class teacher and subject teachers, every student has a parent)
 - [ ] Android app built and tested on a real phone

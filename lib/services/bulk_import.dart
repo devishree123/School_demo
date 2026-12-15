@@ -7,6 +7,9 @@ import 'package:excel/excel.dart' as xl;
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'auth_service.dart';
+import 'class_setup_service.dart';
+import 'onboarding.dart';
+import 'timetable_service.dart';
 
 /// One person read from the school's sheet, after checking.
 class ImportRow {
@@ -45,23 +48,37 @@ class BulkImport {
   BulkImport._();
 
   /// The sheet's columns per role: (field key, heading in the template, required, other headings accepted).
-  static List<(String, String, bool, List<String>)> columns(String role) => role == Roles.student
-      ? const [
-          ('name', 'Full name', true, ['name', 'student name', 'student']),
-          ('rollNo', 'Roll number', true, ['roll', 'roll no', 'roll no.', 'admission no', 'admission number']),
-          ('className', 'Class', false, ['grade', 'standard', 'std']),
-          ('section', 'Section', false, ['sec', 'division', 'div']),
-          ('pin', 'PIN', false, ['student pin', 'pin (4 to 8 digits)']),
-          ('age', 'Age', false, []),
-          ('bloodGroup', 'Blood group', false, ['blood']),
-          ('parentName', "Parent's name", false, ['parent name', 'father name', 'mother name', 'guardian name']),
-          ('parentEmail', "Parent's email", false, ['parent email', 'guardian email']),
-        ]
-      : const [
-          ('name', 'Full name', true, ['name']),
-          ('email', 'Email', true, ['email id', 'email address', 'mail']),
-          ('password', 'Temporary password', false, ['password']),
-        ];
+  /// Everything the app needs to work is required: a student needs a class and a parent, a teacher a class and
+  /// a subject, a parent a child. Age and blood group stay optional.
+  static List<(String, String, bool, List<String>)> columns(String role) => switch (role) {
+        Roles.student => const [
+            ('name', 'Full name', true, ['name', 'student name', 'student']),
+            ('rollNo', 'Roll number', true, ['roll', 'roll no', 'roll no.', 'admission no', 'admission number']),
+            ('className', 'Class', true, ['grade', 'standard', 'std']),
+            ('section', 'Section', true, ['sec', 'division', 'div']),
+            ('parentName', "Parent's name", true, ['parent name', 'father name', 'mother name', 'guardian name']),
+            ('parentEmail', "Parent's email", true, ['parent email', 'guardian email']),
+            ('pin', 'PIN', false, ['student pin', 'pin (4 to 8 digits)']),
+            ('age', 'Age', false, []),
+            ('bloodGroup', 'Blood group', false, ['blood']),
+          ],
+        Roles.teacher => const [
+            ('name', 'Full name', true, ['name']),
+            ('email', 'Email', true, ['email id', 'email address', 'mail']),
+            ('className', 'Class', true, ['grade', 'standard', 'std']),
+            ('section', 'Section', true, ['sec', 'division', 'div']),
+            ('subject', 'Subject', true, ['subject taught']),
+            ('classTeacher', 'Class teacher', false, ['class teacher (yes/no)', 'in charge', 'incharge']),
+            ('password', 'Temporary password', false, ['password']),
+          ],
+        _ => const [
+            ('name', 'Full name', true, ['name']),
+            ('email', 'Email', true, ['email id', 'email address', 'mail']),
+            ('childName', "Child's full name", true, ['child name', "child's name", 'student name', 'child']),
+            ('childRoll', "Child's roll number", true, ['child roll', 'child roll no', "child's roll no", "child's roll", 'student roll number', 'roll number']),
+            ('password', 'Temporary password', false, ['password']),
+          ],
+      };
 
   static const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
@@ -148,10 +165,12 @@ class BulkImport {
   static List<ImportRow> check(
     List<List<String>> table,
     String role, {
-    required String schoolCode,
+    String schoolCode = '',
     Set<String> existingEmails = const {},
+    SchoolContext? context,
     Random? random,
   }) {
+    final ctx = context ?? SchoolContext();
     if (table.isEmpty) throw const FormatException('The file is empty.');
     final cols = columns(role);
     final head = table.first.map(_norm).toList();
@@ -177,6 +196,8 @@ class BulkImport {
 
     final rnd = random ?? Random.secure();
     final seen = <String, int>{};
+    final seenSlots = <String, int>{};
+    final seenChildren = <String, int>{};
     final out = <ImportRow>[];
     for (var i = 1; i < table.length; i++) {
       final r = table[i];
@@ -194,19 +215,18 @@ class BulkImport {
           f['pin'] = (100000 + rnd.nextInt(900000)).toString();
           generated = true;
         }
-        final age = f['age'] ?? '';
-        if (error == null && (f['rollNo'] ?? '').isEmpty) error = 'Roll number is empty.';
+        error ??= Onboarding.studentProblem(
+          name: f['name'] ?? '',
+          rollNo: f['rollNo'] ?? '',
+          className: f['className'] ?? '',
+          section: f['section'] ?? '',
+          parentName: f['parentName'] ?? '',
+          parentEmail: f['parentEmail'] ?? '',
+          age: f['age'] ?? '',
+          bloodGroup: f['bloodGroup'] ?? '',
+        );
         if (error == null && !RegExp(r'^\d{4,8}$').hasMatch(f['pin']!)) error = 'PIN must be 4 to 8 digits.';
-        if (error == null && age.isNotEmpty && ((int.tryParse(age) ?? 0) < 2 || int.parse(age) > 25)) {
-          error = 'Age must be a number between 2 and 25.';
-        }
-        if (error == null && f['bloodGroup']!.isNotEmpty && !bloodGroups.contains(f['bloodGroup'])) {
-          error = 'Blood group must be one of ${bloodGroups.join(' ')}.';
-        }
-        if (error == null && f['parentEmail']!.isNotEmpty && !_isEmail(f['parentEmail']!)) {
-          error = "Parent's email is not valid.";
-        }
-        if (error == null) f['email'] = AuthService.studentEmail(f['name']!, f['rollNo']!, schoolCode);
+        if (error == null) f['email'] = AuthService.studentEmail(f['name']!, f['rollNo']!);
       } else {
         f['email'] = (f['email'] ?? '').toLowerCase();
         if ((f['password'] ?? '').isEmpty) {
@@ -215,6 +235,48 @@ class BulkImport {
         }
         if (error == null && !_isEmail(f['email']!)) error = 'Email is not valid.';
         if (error == null && f['password']!.length < 6) error = 'Temporary password must be 6 or more characters.';
+        if (role == Roles.teacher) {
+          f['section'] = (f['section'] ?? '').toUpperCase();
+          final inCharge = (f['classTeacher'] ?? '').toLowerCase();
+          f['classTeacher'] = const ['yes', 'y', 'true', '1'].contains(inCharge) ? 'yes' : 'no';
+          error ??= Onboarding.teacherProblem(
+            className: f['className'] ?? '',
+            section: f['section'] ?? '',
+            subject: f['subject'] ?? '',
+            classes: ctx.classes,
+          );
+          if (error == null) {
+            final classId = TimetableService.classIdFor(f['className']!, f['section']!);
+            f['classId'] = classId;
+            final slot = '$classId|${Onboarding.subjectKey(f['subject']!)}';
+            final other = seenSlots[slot];
+            if (other != null) {
+              error = 'Same class and subject as row $other. One teacher per subject in a class.';
+            } else {
+              seenSlots[slot] = i + 1;
+            }
+          }
+        } else {
+          final childName = f['childName'] ?? '';
+          final childRoll = f['childRoll'] ?? '';
+          if (error == null && (childName.isEmpty || childRoll.isEmpty)) {
+            error = "A parent needs the child's full name and roll number.";
+          }
+          if (error == null) {
+            final uid = ctx.studentLogins[AuthService.studentEmail(childName, childRoll).toLowerCase()];
+            if (uid == null) {
+              error = 'No student "$childName" with roll number $childRoll in this school. Add the student first.';
+            } else {
+              f['childUid'] = uid;
+              final other = seenChildren[uid];
+              if (other != null) {
+                error = 'Same child as row $other.';
+              } else {
+                seenChildren[uid] = i + 1;
+              }
+            }
+          }
+        }
       }
 
       if (error == null) {
@@ -252,31 +314,35 @@ class BulkImport {
     book.appendRow(first, [for (final (_, title, req, _) in columns(role)) xl.TextCellValue(req ? '$title *' : title)]);
 
     const help = 'How to fill';
-    final notes = role == Roles.student
-        ? const [
-            ('Full name *', 'Asha Kumar', 'The student signs in with this exact name.'),
-            ('Roll number *', '12', 'The student signs in with this too. Name + roll number must be different for each student.'),
-            ('Class', 'Class 8', 'Write it the same way as on the Classes page.'),
-            ('Section', 'B', ''),
-            ('PIN', '', '4 to 8 digits. Leave blank and the app makes one; you download them after the import.'),
-            ('Age', '13', 'Optional.'),
-            ('Blood group', 'O+', 'Optional. One of A+ A- B+ B- AB+ AB- O+ O-.'),
-            ("Parent's name", 'Ravi Kumar', 'Optional.'),
-            (
-              "Parent's email",
-              'ravi@example.com',
-              'Optional. The parent is linked to this child when they sign up with this email.',
-            ),
-          ]
-        : const [
-            ('Full name *', 'Meena Iyer', ''),
-            ('Email *', 'meena@example.com', 'They sign in with this email.'),
-            (
-              'Temporary password',
-              '',
-              '6 or more characters. Leave blank and the app makes one; you download them after the import.',
-            ),
-          ];
+    final notes = switch (role) {
+      Roles.student => const [
+          ('Full name *', 'Asha Kumar', 'The student signs in with this exact name.'),
+          ('Roll number *', '12', 'The student signs in with this too. Name + roll number must be different for each student.'),
+          ('Class *', 'Class 8', 'Write it the same way as on the Classes page. A class that does not exist yet is created.'),
+          ('Section *', 'B', ''),
+          ("Parent's name *", 'Ravi Kumar', ''),
+          ("Parent's email *", 'ravi@example.com', 'Links the parent to this child. Add the parent in the Parents App folder with this same email.'),
+          ('PIN', '', '4 to 8 digits. Leave blank and the app makes one; you download them after the import.'),
+          ('Age', '13', 'Optional.'),
+          ('Blood group', 'O+', 'Optional. One of A+ A- B+ B- AB+ AB- O+ O-.'),
+        ],
+      Roles.teacher => const [
+          ('Full name *', 'Meena Iyer', ''),
+          ('Email *', 'meena@example.com', 'They sign in with this email.'),
+          ('Class *', 'Class 8', 'The class must already exist (add its students first, or create it under Classes & teachers).'),
+          ('Section *', 'B', ''),
+          ('Subject *', 'Maths', 'One teacher per subject in a class. A teacher with more classes gets them under Classes & teachers.'),
+          ('Class teacher', 'Yes', 'Optional. Yes makes them the in-charge of this class.'),
+          ('Temporary password', '', '6 or more characters. Leave blank and the app makes one; you download them after the import.'),
+        ],
+      _ => const [
+          ('Full name *', 'Ravi Kumar', ''),
+          ('Email *', 'ravi@example.com', 'They sign in with this email. It should match the parent email on the child.'),
+          ("Child's full name *", 'Asha Kumar', 'The student must already be added.'),
+          ("Child's roll number *", '12', ''),
+          ('Temporary password', '', '6 or more characters. Leave blank and the app makes one; you download them after the import.'),
+        ],
+    };
     book.appendRow(help, [
       for (final h in ['Column', 'Example', 'Notes']) xl.TextCellValue(h),
     ]);
@@ -298,7 +364,7 @@ class BulkImport {
     final added = results.where((r) => r.outcome == ImportOutcome.added).map((r) => r.row);
     if (role == Roles.student) {
       book.appendRow(sheet, [
-        for (final h in ['Full name', 'Roll number', 'Class', 'Section', 'School code', 'PIN']) xl.TextCellValue(h),
+        for (final h in ['Full name', 'Roll number', 'Class', 'Section', 'PIN']) xl.TextCellValue(h),
       ]);
       for (final r in added) {
         book.appendRow(sheet, [
@@ -307,7 +373,6 @@ class BulkImport {
             r.fields['rollNo']!,
             r.fields['className'] ?? '',
             r.fields['section'] ?? '',
-            schoolCode,
             r.fields['pin']!,
           ])
             xl.TextCellValue(v),
@@ -340,6 +405,8 @@ class BulkImport {
   }) async {
     final todo = rows.where((r) => r.ok).toList();
     final results = <ImportResult>[];
+    final assignments = <({String classId, String subject, String teacherUid, bool inCharge})>[];
+    final assigned = <ImportResult>[];
     var stopped = false;
     String? stopReason;
     for (var i = 0; i < todo.length; i++) {
@@ -374,8 +441,19 @@ class BulkImport {
         final batch = AuthService.db.batch();
         batch.set(AuthService.db.collection('users').doc(uid), data);
         batch.set(AuthService.members(schoolId).doc(uid), {...data, 'createdAt': FieldValue.serverTimestamp(), 'imported': true});
+        if (role == Roles.parent) {
+          // The parent's name and email go on the child's record; that is what links them.
+          final link = {'parentName': f['name'], 'parentEmail': f['email']};
+          batch.set(AuthService.members(schoolId).doc(f['childUid']), link, SetOptions(merge: true));
+          batch.set(AuthService.db.collection('users').doc(f['childUid']), link, SetOptions(merge: true));
+        }
         await batch.commit();
-        results.add(ImportResult(r, ImportOutcome.added));
+        final done = ImportResult(r, ImportOutcome.added);
+        results.add(done);
+        if (role == Roles.teacher) {
+          assignments.add((classId: f['classId']!, subject: f['subject']!, teacherUid: uid, inCharge: f['classTeacher'] == 'yes'));
+          assigned.add(done);
+        }
       } on FirebaseAuthException catch (e) {
         if (e.code == 'email-already-in-use') {
           results.add(
@@ -398,6 +476,18 @@ class BulkImport {
         results.add(ImportResult(r, ImportOutcome.failed, AuthService.friendly(e)));
       }
       onProgress?.call(i + 1, todo.length);
+    }
+    if (assignments.isNotEmpty) {
+      try {
+        await ClassSetupService.assignMany(schoolId, assignments);
+      } catch (e) {
+        // The logins exist but the classes were not set: say so, so the admin fixes it under Classes & teachers.
+        for (final d in assigned) {
+          final at = results.indexOf(d);
+          results[at] = ImportResult(d.row, ImportOutcome.failed,
+              'Login created, but the class and subject were not saved (${AuthService.friendly(e)}). Set them under Classes & teachers.');
+        }
+      }
     }
     return results;
   }
