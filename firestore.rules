@@ -36,7 +36,7 @@ service cloud.firestore {
 
     // Roles a school admin is allowed to create for their own school
     function schoolLoginRole(role) {
-      return role in ['teacher', 'student', 'parent'];
+      return role in ['teacher', 'student', 'parent', 'driver'];
     }
 
     // ---- Login security ----
@@ -629,7 +629,8 @@ service cloud.firestore {
       match /buses/{busId} {
         allow read: if isOwner() || isAdminOf(schoolId) || isTeacherIn(schoolId) ||
           ridesBus(resource.data) ||
-          (isMemberOf(schoolId) && request.auth.uid in resource.data.get('studentUids', []));
+          (isMemberOf(schoolId) && (request.auth.uid in resource.data.get('studentUids', []) ||
+                                    resource.data.get('attendantUid', '') == request.auth.uid));
         allow create, update: if (isOwner() || isAdminOf(schoolId)) &&
           request.resource.data.keys().hasOnly(['number', 'route', 'driverName', 'driverPhone', 'attendantUid',
                                                 'attendantName', 'studentUids', 'updatedAt']) &&

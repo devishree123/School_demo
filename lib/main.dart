@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'firebase_options.dart';
 import 'screens/admin_home.dart';
+import 'screens/driver_home.dart';
 import 'screens/landing_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/parent_home.dart';
@@ -200,6 +201,8 @@ class _ProfileLoaderState extends State<_ProfileLoader> {
             return const StudentHome();
           case Roles.parent:
             return const ParentHome();
+          case Roles.driver:
+            return const DriverHome();
         }
         return _problem('Unknown account type.');
       },
@@ -222,6 +225,7 @@ class RoleSelectScreen extends StatelessWidget {
       _Role(Roles.parent, 'Parent', 'Attendance, homework, fees in ₹, report card', Icons.family_restroom, _saffron, hindi: 'अभिभावक'),
       _Role(Roles.student, 'Student', 'Classroom, tests, reviews, timetable', Icons.school, _deepBlue, hindi: 'विद्यार्थी'),
       _Role(Roles.teacher, 'Teacher', 'Attendance, homework, marks, messages', Icons.co_present, _indiaGreen, hindi: 'शिक्षक'),
+      _Role(Roles.driver, 'Bus driver', 'Start and end the bus trip, share live location', Icons.directions_bus, const Color(0xFF6A4C00), hindi: 'चालक'),
       _Role(Roles.schoolAdmin, 'School admin', 'Staff, leave, payroll, reviews', Icons.badge, const Color(0xFF8E2424), hindi: 'प्रशासक'),
     ];
 

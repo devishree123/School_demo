@@ -544,6 +544,7 @@ class _PeoplePageState extends State<_PeoplePage> {
     (Roles.student, 'Students App', Icons.school_rounded),
     (Roles.teacher, 'Teachers App', Icons.co_present_rounded),
     (Roles.parent, 'Parents App', Icons.family_restroom_rounded),
+    (Roles.driver, 'Bus drivers', Icons.directions_bus_rounded),
   ];
 
   /// Keeps the backend links in step after anyone is added, changed or removed:
@@ -1076,7 +1077,7 @@ class _PeoplePageState extends State<_PeoplePage> {
         return ListView(
           padding: _pad,
           children: [
-            const _Title('People & logins', sub: 'Open a folder to see and add students, teachers and parents'),
+            const _Title('People & logins', sub: 'Open a folder to see and add students, teachers, parents and bus drivers'),
             if (snap.hasError) Text(AuthService.friendly(snap.error!)),
             if (!snap.hasData && !snap.hasError) const Center(child: CircularProgressIndicator()),
             for (final f in _folders)
@@ -1844,7 +1845,7 @@ class _BusesPageState extends State<_BusesPage> {
 
   Future<void> _edit([Bus? bus]) async {
     final members = AuthService.members(_schoolId);
-    final teachers = (await members.where('role', isEqualTo: Roles.teacher).get()).docs;
+    final teachers = (await members.where('role', whereIn: [Roles.driver, Roles.teacher]).get()).docs;
     final students = (await members.where('role', isEqualTo: Roles.student).get()).docs
       ..sort((a, b) => '${a.data()['className']}${a.data()['section']}${a.data()['name']}'
           .compareTo('${b.data()['className']}${b.data()['section']}${b.data()['name']}'));
@@ -1885,7 +1886,7 @@ class _BusesPageState extends State<_BusesPage> {
                   ]),
                   DropdownButtonFormField<String>(
                     initialValue: attendant,
-                    decoration: const InputDecoration(labelText: 'Shares location (teacher/staff login on the bus)'),
+                    decoration: const InputDecoration(labelText: 'Shares location (bus driver or teacher login)'),
                     items: [
                       const DropdownMenuItem(value: '', child: Text('Nobody yet')),
                       for (final t in teachers) DropdownMenuItem(value: t.id, child: Text('${t.data()['name'] ?? t.id}')),

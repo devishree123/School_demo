@@ -2,13 +2,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
-/// The five kinds of login in the platform.
+/// The six kinds of login in the platform.
 class Roles {
   static const superAdmin = 'superadmin';
   static const schoolAdmin = 'schoolAdmin';
   static const teacher = 'teacher';
   static const student = 'student';
   static const parent = 'parent';
+  static const driver = 'driver';
 
   static String label(String r) => switch (r) {
         superAdmin => 'Super admin',
@@ -16,6 +17,7 @@ class Roles {
         teacher => 'Teacher',
         student => 'Student',
         parent => 'Parent',
+        driver => 'Bus driver',
         _ => r,
       };
 }

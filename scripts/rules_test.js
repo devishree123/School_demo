@@ -68,6 +68,10 @@ const db = {
   [`schools/${S}/feeOrders/o1`]: { feeId: 'f1', studentUid: 's1', parentUid: 'p1', amount: 5000 },
   [`schools/${S}/buses/b1`]: { number: 'Bus 1', attendantUid: 't1', studentUids: ['s1'] },
   [`schools/${S}/busLocations/b1`]: { lat: 13, lng: 80, active: true },
+  'users/d1': { role: 'driver', schoolId: S, name: 'Driver 1' },
+  'users/d2': { role: 'driver', schoolId: S, name: 'Driver 2' },
+  [`schools/${S}/buses/b3`]: { number: 'Bus 3', attendantUid: 'd1', studentUids: ['s2'] },
+  [`schools/${S}/busLocations/b3`]: { lat: 13, lng: 80, active: false },
   [`schools/${S}/threads/s1_t1`]: { studentUid: 's1', classId: C8, teacherUid: 't1', studentName: 'Asha', teacherName: 'T1' },
   [`schools/${S}/threads/s1_t1/messages/m0`]: { from: 't1', fromName: 'T1', fromRole: 'teacher', text: 'Hello', at: NOW },
   [`schools/${S}/notifications/n1`]: { toUid: 'p1', toClassId: '' },
@@ -628,6 +632,17 @@ t('no location for a bus that does not exist', 't1', 'create', `schools/${S}/bus
 t('attendant cannot delete the location', 't1', 'delete', BL, 'DENY');
 t('attendant cannot change bus riders', 't1', 'update', `schools/${S}/buses/b1`, 'DENY', merged(`schools/${S}/buses/b1`, { studentUids: [] }));
 t('teacher reads the bus', 't2', 'get', `schools/${S}/buses/b1`, 'ALLOW');
+// Bus driver login
+const BL3 = `schools/${S}/busLocations/b3`;
+t('driver reads own bus', 'd1', 'get', `schools/${S}/buses/b3`, 'ALLOW');
+t('driver cannot read another drivers bus', 'd2', 'get', `schools/${S}/buses/b3`, 'DENY');
+t('driver starts own trip', 'd1', 'update', BL3, 'ALLOW', { ...loc, by: 'd1' });
+t('driver ends own trip', 'd1', 'update', BL3, 'ALLOW', { active: false, by: 'd1', updatedAt: NOW });
+t('other driver cannot move the bus', 'd2', 'update', BL3, 'DENY', { ...loc, by: 'd2' });
+t('driver cannot change bus riders', 'd1', 'update', `schools/${S}/buses/b3`, 'DENY', merged(`schools/${S}/buses/b3`, { studentUids: [] }));
+t('driver cannot read a student', 'd1', 'get', 'users/s1', 'DENY');
+t('driver cannot make self admin', 'd1', 'update', 'users/d1', 'DENY', merged('users/d1', { role: 'schoolAdmin' }));
+t('admin adds a driver login', 'admin1', 'create', 'users/d9', 'ALLOW', { role: 'driver', schoolId: S, name: 'New driver', email: 'd9@x.com', createdAt: NOW });
 
 // Teacher point 8: alerts
 const tAlert = { toUid: '', toClassId: C8, type: 'homework', title: 'New homework', body: 'Maths Ex 2', section: 'Homework', fromUid: 't1', fromName: 'T1', createdAt: NOW };
