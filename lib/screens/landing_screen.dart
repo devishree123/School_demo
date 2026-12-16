@@ -933,7 +933,7 @@ class _About extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
           child: Image.asset(
-            'assets/images/subjects_poster.png',
+            'assets/images/admission_poster.png',
             fit: BoxFit.cover,
           ),
         ),
@@ -1938,33 +1938,8 @@ class _AdmissionBand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.of(context).size.width < 900;
-    final poster = Transform.rotate(
-      angle: narrow ? 0 : 0.03,
-      child: Container(
-        width: narrow ? 260 : 300,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.4),
-              blurRadius: 40,
-              offset: const Offset(0, 18),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Image.asset(
-            'assets/images/admission_poster.png',
-            fit: BoxFit.cover,
-          ),
-        ),
-      ),
-    );
     final words = Column(
-      crossAxisAlignment: narrow
-          ? CrossAxisAlignment.center
-          : CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Text(
           "We're waiting for you",
@@ -1978,7 +1953,7 @@ class _AdmissionBand extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'Join us today',
-          textAlign: narrow ? TextAlign.center : TextAlign.start,
+          textAlign: TextAlign.center,
           style: TextStyle(
             color: Colors.white,
             fontSize: narrow ? 40 : 72,
@@ -2007,16 +1982,7 @@ class _AdmissionBand extends StatelessWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1100),
-          child: narrow
-              ? Column(children: [words, const SizedBox(height: 40), poster])
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(child: words),
-                    const SizedBox(width: 40),
-                    poster,
-                  ],
-                ),
+          child: Center(child: words),
         ),
       ),
     );
