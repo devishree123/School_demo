@@ -14,7 +14,6 @@ import '../legal/school_contact.dart';
 final _aboutKey = GlobalKey();
 final _facilitiesKey = GlobalKey();
 final _statsKey = GlobalKey();
-final _newsKey = GlobalKey();
 final _admissionKey = GlobalKey();
 final _contactKey = GlobalKey();
 
@@ -88,8 +87,6 @@ class _LandingScreenState extends State<LandingScreen> {
                 _About(key: _aboutKey),
                 const _PremiumFeatures(),
                 _Facilities(key: _facilitiesKey),
-                _Counters(key: _statsKey, visible: _statsSeen),
-                _NewsSection(key: _newsKey),
                 const _BannerStrip(),
                 _AdmissionBand(key: _admissionKey),
                 _FooterSection(key: _contactKey),
@@ -120,7 +117,6 @@ class _NavBar extends StatelessWidget {
     final links = <(String, GlobalKey)>[
       ('About', _aboutKey),
       ('Facilities', _facilitiesKey),
-      ('News', _newsKey),
       ('Admission', _admissionKey),
       ('Contact', _contactKey),
     ];
@@ -1909,243 +1905,6 @@ class _PortalCardWidget extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------- counters
-
-class _Counters extends StatelessWidget {
-  const _Counters({super.key, required this.visible});
-  final bool visible;
-
-  static String _fmt(int v) => v >= 1000
-      ? '${v ~/ 1000},${(v % 1000).toString().padLeft(3, '0')}'
-      : '$v';
-
-  @override
-  Widget build(BuildContext context) {
-    const stats = [
-      (Icons.groups_rounded, 1200, '+', 'Students'),
-      (Icons.person_rounded, 65, '', 'Qualified teachers'),
-      (Icons.emoji_events_rounded, 98, '%', 'Board results'),
-      (Icons.map_rounded, 12, ' acres', 'Campus'),
-      (Icons.sports_cricket_rounded, 10, '+', 'Sports & clubs'),
-      (Icons.card_giftcard_rounded, 25, '', 'Scholarships'),
-    ];
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80,
-        vertical: 90,
-      ),
-      decoration: const BoxDecoration(gradient: AppGradients.heroGradient),
-      child: Column(
-        children: [
-          const _SectionTitle(
-            'BY THE NUMBERS',
-            'Our Numerical Impact',
-            light: true,
-          ),
-          const SizedBox(height: 48),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
-            child: Wrap(
-              spacing: 20,
-              runSpacing: 20,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final s in stats)
-                  Container(
-                    width: 180,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 28,
-                      horizontal: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(s.$1, color: AppColors.gold, size: 32),
-                        const SizedBox(height: 12),
-                        TweenAnimationBuilder<double>(
-                          tween: Tween(begin: 0, end: visible ? 1 : 0),
-                          duration: const Duration(milliseconds: 1800),
-                          curve: Curves.easeOutCubic,
-                          builder: (_, t, _) => Text(
-                            '${_fmt((s.$2 * t).round())}${s.$3}',
-                            style: const TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          s.$4,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white.withValues(alpha: 0.8),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------- news
-
-class _NewsSection extends StatelessWidget {
-  const _NewsSection({super.key});
-  @override
-  Widget build(BuildContext context) {
-    const news = [
-      (
-        Icons.celebration_rounded,
-        'Annual Day Celebrations',
-        '15 Dec 2026',
-        'Students showcase dance, music and drama on stage.',
-        Color(0xFFFF6B6B),
-      ),
-      (
-        Icons.science_rounded,
-        'Science Exhibition',
-        '28 Nov 2026',
-        'Class 6–10 projects judged by guest scientists.',
-        Color(0xFF9B1B3D),
-      ),
-      (
-        Icons.sports_cricket_rounded,
-        'Inter-School Cricket Win',
-        '12 Nov 2026',
-        'Our U-16 team brings home the district trophy.',
-        Color(0xFFFFB84D),
-      ),
-    ];
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80,
-        vertical: 90,
-      ),
-      color: AppColors.bgLight,
-      child: Column(
-        children: [
-          const _SectionTitle('NEWS & EVENTS', 'Happening at School'),
-          const SizedBox(height: 48),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
-            child: Wrap(
-              spacing: 24,
-              runSpacing: 24,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final n in news)
-                  Container(
-                    width: 370,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.07),
-                          blurRadius: 28,
-                          offset: const Offset(0, 12),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          height: 170,
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                n.$5,
-                                n.$5.withValues(alpha: 0.55),
-                                AppColors.indigo,
-                              ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                          ),
-                          child: Icon(
-                            n.$1,
-                            color: Colors.white.withValues(alpha: 0.9),
-                            size: 64,
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                n.$3,
-                                style: TextStyle(
-                                  color: n.$5,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 13,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                n.$2,
-                                style: const TextStyle(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                n.$4,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  height: 1.5,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              const Text(
-                                'READ MORE  →',
-                                style: TextStyle(
-                                  color: AppColors.teal,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 13,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // ---------------------------------------------------------------- admission band
 
 class _BannerStrip extends StatelessWidget {
@@ -2362,7 +2121,6 @@ class _FooterSection extends StatelessWidget {
                   ),
                   _col('QUICK LINKS', [
                     ('About', () => _go(_aboutKey)),
-                    ('News & events', () => _go(_newsKey)),
                     ('Admission', () => _go(_admissionKey)),
                   ]),
                   _col('PORTALS', [
