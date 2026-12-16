@@ -851,6 +851,7 @@ class _About extends StatelessWidget {
           'We bring students, parents, teachers and the school office onto one platform, so everyone can see attendance, homework, marks and fees without chasing paper or phone calls.',
           style: TextStyle(
             fontSize: 17,
+            fontWeight: FontWeight.w700,
             height: 1.65,
             color: AppColors.textSecondary,
           ),
@@ -1010,7 +1011,7 @@ class _AboutTrust extends StatelessWidget {
       const SizedBox(width: 8),
       Text(
         label,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
       ),
     ],
   );
