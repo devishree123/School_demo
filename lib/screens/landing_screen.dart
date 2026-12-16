@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
@@ -21,7 +22,11 @@ final _contactKey = GlobalKey();
 void _go(GlobalKey k) {
   final c = k.currentContext;
   if (c == null) return;
-  Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 800), curve: Curves.easeInOutCubic);
+  Scrollable.ensureVisible(
+    c,
+    duration: const Duration(milliseconds: 800),
+    curve: Curves.easeInOutCubic,
+  );
 }
 
 void _enquiry(BuildContext context) => showAdmissionEnquiry(context);
@@ -94,7 +99,12 @@ class _LandingScreenState extends State<LandingScreen> {
               ],
             ),
           ),
-          Positioned(top: 0, left: 0, right: 0, child: const _NavBar(solid: true)),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: const _NavBar(solid: true),
+          ),
         ],
       ),
     );
@@ -122,19 +132,42 @@ class _NavBar extends StatelessWidget {
       duration: const Duration(milliseconds: 300),
       padding: EdgeInsets.symmetric(horizontal: wide ? 40 : 16, vertical: 12),
       decoration: BoxDecoration(
-        color: solid ? AppColors.deepIndigo.withValues(alpha: 0.96) : Colors.transparent,
-        boxShadow: solid ? [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 20)] : null,
+        color: solid
+            ? AppColors.deepIndigo.withValues(alpha: 0.96)
+            : Colors.transparent,
+        boxShadow: solid
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.25),
+                  blurRadius: 20,
+                ),
+              ]
+            : null,
       ),
       child: Row(
         children: [
           Container(
             width: 42,
             height: 42,
-            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AppGradients.accentGradient),
-            child: const Icon(Icons.school_rounded, color: Colors.white, size: 22),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: AppGradients.accentGradient,
+            ),
+            child: const Icon(
+              Icons.school_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
-          const Text('School Platform', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+          const Text(
+            'School Platform',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
           const Spacer(),
           if (wide)
             for (final l in links)
@@ -143,7 +176,13 @@ class _NavBar extends StatelessWidget {
                 child: TextButton(
                   onPressed: () => _go(l.$2),
                   style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  child: Text(l.$1, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  child: Text(
+                    l.$1,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
           const SizedBox(width: 12),
@@ -151,10 +190,16 @@ class _NavBar extends StatelessWidget {
             onPressed: () => _go(_portalKey),
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
-              side: BorderSide(color: Colors.white.withValues(alpha: 0.7), width: 1.5),
+              side: BorderSide(
+                color: Colors.white.withValues(alpha: 0.7),
+                width: 1.5,
+              ),
               minimumSize: const Size(0, 42),
             ),
-            child: const Text('PORTAL LOGIN', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+            child: const Text(
+              'PORTAL LOGIN',
+              style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5),
+            ),
           ),
         ],
       ),
@@ -182,9 +227,18 @@ class _BannerSlide {
 class _HeroBannerState extends State<_HeroBanner> {
   static const _slides = [
     _BannerSlide('assets/images/hero_welcome_class.png', Rect.zero),
-    _BannerSlide('assets/images/hero_admission.png', Rect.fromLTWH(92, 629, 307, 87)),
-    _BannerSlide('assets/images/hero_enroll.png', Rect.fromLTWH(1185, 120, 310, 265)),
-    _BannerSlide('assets/images/hero_backtoschool.png', Rect.fromLTWH(1163, 618, 357, 102)),
+    _BannerSlide(
+      'assets/images/hero_admission.png',
+      Rect.fromLTWH(92, 629, 307, 87),
+    ),
+    _BannerSlide(
+      'assets/images/hero_enroll.png',
+      Rect.fromLTWH(1185, 120, 310, 265),
+    ),
+    _BannerSlide(
+      'assets/images/hero_backtoschool.png',
+      Rect.fromLTWH(1163, 618, 357, 102),
+    ),
   ];
   int _i = 0;
   Timer? _t;
@@ -197,7 +251,10 @@ class _HeroBannerState extends State<_HeroBanner> {
 
   void _restart() {
     _t?.cancel();
-    _t = Timer.periodic(const Duration(seconds: 6), (_) => _go(_i + 1, restart: false));
+    _t = Timer.periodic(
+      const Duration(seconds: 6),
+      (_) => _go(_i + 1, restart: false),
+    );
   }
 
   void _go(int to, {bool restart = true}) {
@@ -213,14 +270,17 @@ class _HeroBannerState extends State<_HeroBanner> {
   }
 
   Widget _arrow(IconData icon, VoidCallback onTap) => Material(
-        color: Colors.black.withValues(alpha: 0.35),
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(8), child: Icon(icon, color: Colors.white, size: 26)),
-        ),
-      );
+    color: Colors.black.withValues(alpha: 0.35),
+    shape: const CircleBorder(),
+    child: InkWell(
+      customBorder: const CircleBorder(),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Icon(icon, color: Colors.white, size: 26),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -246,7 +306,12 @@ class _HeroBannerState extends State<_HeroBanner> {
                           key: ValueKey(_i),
                           child: Stack(
                             children: [
-                              Positioned.fill(child: Image.asset(slide.asset, fit: BoxFit.cover)),
+                              Positioned.fill(
+                                child: Image.asset(
+                                  slide.asset,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
                               Positioned(
                                 left: slide.tap.left * k,
                                 top: slide.tap.top * k,
@@ -254,7 +319,10 @@ class _HeroBannerState extends State<_HeroBanner> {
                                 height: slide.tap.height * k,
                                 child: MouseRegion(
                                   cursor: SystemMouseCursors.click,
-                                  child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: () => _enquiry(context)),
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.translucent,
+                                    onTap: () => _enquiry(context),
+                                  ),
                                 ),
                               ),
                             ],
@@ -262,8 +330,28 @@ class _HeroBannerState extends State<_HeroBanner> {
                         ),
                       ),
                     ),
-                    Positioned(left: 12, top: 0, bottom: 0, child: Center(child: _arrow(Icons.chevron_left_rounded, () => _go(_i - 1)))),
-                    Positioned(right: 12, top: 0, bottom: 0, child: Center(child: _arrow(Icons.chevron_right_rounded, () => _go(_i + 1)))),
+                    Positioned(
+                      left: 12,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: _arrow(
+                          Icons.chevron_left_rounded,
+                          () => _go(_i - 1),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 12,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: _arrow(
+                          Icons.chevron_right_rounded,
+                          () => _go(_i + 1),
+                        ),
+                      ),
+                    ),
                     Positioned(
                       bottom: 12,
                       left: 0,
@@ -276,11 +364,15 @@ class _HeroBannerState extends State<_HeroBanner> {
                               onTap: () => _go(d),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 300),
-                                margin: const EdgeInsets.symmetric(horizontal: 4),
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
                                 width: d == _i ? 28 : 9,
                                 height: 9,
                                 decoration: BoxDecoration(
-                                  color: d == _i ? Colors.white : Colors.white.withValues(alpha: 0.5),
+                                  color: d == _i
+                                      ? Colors.white
+                                      : Colors.white.withValues(alpha: 0.5),
                                   borderRadius: BorderRadius.circular(5),
                                 ),
                               ),
@@ -310,8 +402,14 @@ class _Hero extends StatefulWidget {
 class _HeroState extends State<_Hero> {
   static const _slides = [
     ('Learning Today,\nLeading Tomorrow', 'One platform for every learner'),
-    ('Every Child.\nEvery Day.', 'Attendance, homework and results at a glance'),
-    ('Parents, Always\nin the Loop', 'Fees in ₹, report cards and teacher messages'),
+    (
+      'Every Child.\nEvery Day.',
+      'Attendance, homework and results at a glance',
+    ),
+    (
+      'Parents, Always\nin the Loop',
+      'Fees in ₹, report cards and teacher messages',
+    ),
     ('Teaching,\nMade Simple', 'Marks, attendance and messages in one place'),
   ];
   int _i = 0;
@@ -349,7 +447,12 @@ class _HeroState extends State<_Hero> {
               height: 460,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [AppColors.tealLight.withValues(alpha: 0.35), AppColors.tealLight.withValues(alpha: 0)]),
+                gradient: RadialGradient(
+                  colors: [
+                    AppColors.tealLight.withValues(alpha: 0.35),
+                    AppColors.tealLight.withValues(alpha: 0),
+                  ],
+                ),
               ),
             ),
           ),
@@ -361,7 +464,12 @@ class _HeroState extends State<_Hero> {
               height: 480,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [AppColors.gold.withValues(alpha: 0.26), AppColors.gold.withValues(alpha: 0)]),
+                gradient: RadialGradient(
+                  colors: [
+                    AppColors.gold.withValues(alpha: 0.26),
+                    AppColors.gold.withValues(alpha: 0),
+                  ],
+                ),
               ),
             ),
           ),
@@ -377,10 +485,23 @@ class _HeroState extends State<_Hero> {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: AppGradients.accentGradient,
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 3),
-                      boxShadow: [BoxShadow(color: AppColors.teal.withValues(alpha: 0.45), blurRadius: 30, spreadRadius: 2)],
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        width: 3,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.teal.withValues(alpha: 0.45),
+                          blurRadius: 30,
+                          spreadRadius: 2,
+                        ),
+                      ],
                     ),
-                    child: Icon(Icons.school_rounded, color: Colors.white, size: narrow ? 32 : 42),
+                    child: Icon(
+                      Icons.school_rounded,
+                      color: Colors.white,
+                      size: narrow ? 32 : 42,
+                    ),
                   ),
                   SizedBox(height: narrow ? 22 : 30),
                   AnimatedSwitcher(
@@ -388,7 +509,10 @@ class _HeroState extends State<_Hero> {
                     transitionBuilder: (child, anim) => FadeTransition(
                       opacity: anim,
                       child: SlideTransition(
-                        position: Tween(begin: const Offset(0, 0.12), end: Offset.zero).animate(anim),
+                        position: Tween(
+                          begin: const Offset(0, 0.12),
+                          end: Offset.zero,
+                        ).animate(anim),
                         child: child,
                       ),
                     ),
@@ -440,8 +564,14 @@ class _HeroState extends State<_Hero> {
                     runSpacing: 12,
                     alignment: WrapAlignment.center,
                     children: [
-                      _WhiteButton(label: 'SIGN IN', onTap: () => _go(_portalKey)),
-                      _GlassButton(label: 'ADMISSION ENQUIRY', onTap: () => _enquiry(context)),
+                      _WhiteButton(
+                        label: 'SIGN IN',
+                        onTap: () => _go(_portalKey),
+                      ),
+                      _GlassButton(
+                        label: 'ADMISSION ENQUIRY',
+                        onTap: () => _enquiry(context),
+                      ),
                     ],
                   ),
                   SizedBox(height: narrow ? 26 : 40),
@@ -457,7 +587,9 @@ class _HeroState extends State<_Hero> {
                             width: d == _i ? 28 : 9,
                             height: 9,
                             decoration: BoxDecoration(
-                              color: d == _i ? AppColors.gold : Colors.white.withValues(alpha: 0.4),
+                              color: d == _i
+                                  ? AppColors.gold
+                                  : Colors.white.withValues(alpha: 0.4),
                               borderRadius: BorderRadius.circular(5),
                             ),
                           ),
@@ -480,23 +612,37 @@ class _WhiteButton extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 24, offset: const Offset(0, 8))],
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(8),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.25),
+          blurRadius: 24,
+          offset: const Offset(0, 8),
         ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 17),
-              child: Text(label, style: const TextStyle(color: AppColors.indigo, fontWeight: FontWeight.w800, fontSize: 16, letterSpacing: 0.5)),
+      ],
+    ),
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 17),
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.indigo,
+              fontWeight: FontWeight.w800,
+              fontSize: 16,
+              letterSpacing: 0.5,
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _GlassButton extends StatelessWidget {
@@ -505,23 +651,34 @@ class _GlassButton extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 1.5),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 17),
-              child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16, letterSpacing: 0.5)),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(
+        color: Colors.white.withValues(alpha: 0.5),
+        width: 1.5,
+      ),
+    ),
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 17),
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 16,
+              letterSpacing: 0.5,
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------- announcements
@@ -533,7 +690,10 @@ class _Ticker extends StatefulWidget {
 }
 
 class _TickerState extends State<_Ticker> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 60))..repeat();
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 60),
+  )..repeat();
   static const _items = [
     'Annual Day on 15 Dec 2026',
     'Science Exhibition winners announced',
@@ -549,56 +709,79 @@ class _TickerState extends State<_Ticker> with SingleTickerProviderStateMixin {
   }
 
   Widget _copy() => SizedBox(
-        width: 2900,
-        child: Row(
-          children: [
-            for (final t in _items) ...[
-              const Icon(Icons.circle, size: 7, color: AppColors.gold),
-              const SizedBox(width: 12),
-              Text(t, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600)),
-              const SizedBox(width: 36),
-            ],
-          ],
-        ),
-      );
+    width: 2900,
+    child: Row(
+      children: [
+        for (final t in _items) ...[
+          const Icon(Icons.circle, size: 7, color: AppColors.gold),
+          const SizedBox(width: 12),
+          Text(
+            t,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 14.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 36),
+        ],
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Container(
-        height: 52,
-        color: AppColors.indigo,
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              alignment: Alignment.center,
-              color: AppColors.gold,
-              child: const Text('LATEST', style: TextStyle(color: AppColors.deepIndigo, fontWeight: FontWeight.w900, letterSpacing: 1)),
+    height: 52,
+    color: AppColors.indigo,
+    child: Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          alignment: Alignment.center,
+          color: AppColors.gold,
+          child: const Text(
+            'LATEST',
+            style: TextStyle(
+              color: AppColors.deepIndigo,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1,
             ),
-            Expanded(
-              child: ClipRect(
-                child: AnimatedBuilder(
-                  animation: _c,
-                  builder: (_, _) => OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    minWidth: 0,
-                    maxWidth: double.infinity,
-                    child: Transform.translate(
-                      offset: Offset(-2900 * _c.value, 0),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [_copy(), _copy()]),
-                    ),
+          ),
+        ),
+        Expanded(
+          child: ClipRect(
+            child: AnimatedBuilder(
+              animation: _c,
+              builder: (_, _) => OverflowBox(
+                alignment: Alignment.centerLeft,
+                minWidth: 0,
+                maxWidth: double.infinity,
+                child: Transform.translate(
+                  offset: Offset(-2900 * _c.value, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [_copy(), _copy()],
                   ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 // ---------------------------------------------------------------- about
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.eyebrow, this.title, {this.light = false, this.center = true, this.mono = false});
+  const _SectionTitle(
+    this.eyebrow,
+    this.title, {
+    this.light = false,
+    this.center = true,
+    this.mono = false,
+  });
   final String eyebrow;
   final String title;
   final bool light;
@@ -608,17 +791,43 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final narrow = MediaQuery.of(context).size.width < 760;
     return Column(
-      crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      crossAxisAlignment: center
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
-        Text(eyebrow, style: TextStyle(color: light ? (mono ? AppColors.tealLight : AppColors.gold) : AppColors.teal, fontWeight: FontWeight.w800, letterSpacing: 2.5, fontSize: 13)),
+        Text(
+          eyebrow,
+          style: TextStyle(
+            color: light
+                ? (mono ? AppColors.tealLight : AppColors.gold)
+                : AppColors.teal,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 2.5,
+            fontSize: 13,
+          ),
+        ),
         const SizedBox(height: 10),
         Text(
           title,
           textAlign: center ? TextAlign.center : TextAlign.start,
-          style: TextStyle(fontSize: narrow ? 30 : 46, fontWeight: FontWeight.w900, height: 1.12, letterSpacing: -1, color: light ? Colors.white : AppColors.textPrimary),
+          style: TextStyle(
+            fontSize: narrow ? 30 : 46,
+            fontWeight: FontWeight.w900,
+            height: 1.12,
+            letterSpacing: -1,
+            color: light ? Colors.white : AppColors.textPrimary,
+          ),
         ),
         const SizedBox(height: 14),
-        Container(width: 64, height: 4, decoration: BoxDecoration(color: mono ? Colors.white : null, gradient: mono ? null : AppGradients.accentGradient, borderRadius: BorderRadius.circular(2))),
+        Container(
+          width: 64,
+          height: 4,
+          decoration: BoxDecoration(
+            color: mono ? Colors.white : null,
+            gradient: mono ? null : AppGradients.accentGradient,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
       ],
     );
   }
@@ -632,36 +841,57 @@ class _About extends StatelessWidget {
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionTitle('ABOUT US', 'A school community built on care and curiosity', center: false),
+        const _SectionTitle(
+          'ABOUT US',
+          'A school community built on care and curiosity',
+          center: false,
+        ),
         const SizedBox(height: 22),
         const Text(
           'We bring students, parents, teachers and the school office onto one platform, so everyone can see attendance, homework, marks and fees without chasing paper or phone calls.',
-          style: TextStyle(fontSize: 17, height: 1.65, color: AppColors.textSecondary),
+          style: TextStyle(
+            fontSize: 17,
+            height: 1.65,
+            color: AppColors.textSecondary,
+          ),
         ),
         const SizedBox(height: 26),
         Wrap(
           spacing: 14,
           runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.teal,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                minimumSize: const Size(0, 56),
+                padding: const EdgeInsets.symmetric(horizontal: 26),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
               ),
               onPressed: () => _go(_academicsKey),
-              child: const Text('Explore Academics  →', style: TextStyle(fontWeight: FontWeight.w700)),
+              child: const Text(
+                'Explore Academics  →',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
             OutlinedButton(
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.teal,
                 side: const BorderSide(color: AppColors.teal, width: 1.4),
-                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                minimumSize: const Size(0, 56),
+                padding: const EdgeInsets.symmetric(horizontal: 26),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
               ),
               onPressed: () => _go(_admissionKey),
-              child: const Text('Apply for Admission', style: TextStyle(fontWeight: FontWeight.w700)),
+              child: const Text(
+                'Apply for Admission',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
           ],
         ),
@@ -686,15 +916,28 @@ class _About extends StatelessWidget {
     final statsBand = Container(
       padding: EdgeInsets.symmetric(horizontal: narrow ? 20 : 40, vertical: 30),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [AppColors.deepIndigo, AppColors.indigo], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        gradient: const LinearGradient(
+          colors: [AppColors.deepIndigo, AppColors.indigo],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(24),
-        boxShadow: [BoxShadow(color: AppColors.indigo.withValues(alpha: 0.30), blurRadius: 36, offset: const Offset(0, 16))],
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.indigo.withValues(alpha: 0.30),
+            blurRadius: 36,
+            offset: const Offset(0, 16),
+          ),
+        ],
       ),
       child: Wrap(
         alignment: WrapAlignment.spaceAround,
         runSpacing: 24,
         spacing: 24,
-        children: [for (final s in stats) _AboutStat(value: s.$1, suffix: s.$2, label: s.$3)],
+        children: [
+          for (final s in stats)
+            _AboutStat(value: s.$1, suffix: s.$2, label: s.$3),
+        ],
       ),
     );
     final poster = Transform.rotate(
@@ -702,33 +945,47 @@ class _About extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          boxShadow: [BoxShadow(color: AppColors.indigo.withValues(alpha: 0.28), blurRadius: 40, offset: const Offset(0, 18))],
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.indigo.withValues(alpha: 0.28),
+              blurRadius: 40,
+              offset: const Offset(0, 18),
+            ),
+          ],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
-          child: Image.asset('assets/images/subjects_poster.png', fit: BoxFit.cover),
+          child: Image.asset(
+            'assets/images/subjects_poster.png',
+            fit: BoxFit.cover,
+          ),
         ),
       ),
     );
     final top = narrow
         ? Column(children: [poster, const SizedBox(height: 32), text])
-        : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [SizedBox(width: 380, child: poster), const SizedBox(width: 64), Expanded(child: text)]);
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(width: 380, child: poster),
+              const SizedBox(width: 64),
+              Expanded(child: text),
+            ],
+          );
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: narrow ? 20 : 80, vertical: 90),
       decoration: const BoxDecoration(
-        gradient: LinearGradient(colors: [AppColors.bgLight, Colors.white], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+        gradient: LinearGradient(
+          colors: [AppColors.bgLight, Colors.white],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
       ),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1400),
-          child: Column(
-            children: [
-              top,
-              const SizedBox(height: 56),
-              statsBand,
-            ],
-          ),
+          child: Column(children: [top, const SizedBox(height: 56), statsBand]),
         ),
       ),
     );
@@ -740,37 +997,67 @@ class _AboutTrust extends StatelessWidget {
   final String label;
   @override
   Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(width: 6, height: 6, decoration: const BoxDecoration(color: AppColors.teal, shape: BoxShape.circle)),
-          const SizedBox(width: 8),
-          Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-        ],
-      );
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 6,
+        height: 6,
+        decoration: const BoxDecoration(
+          color: AppColors.teal,
+          shape: BoxShape.circle,
+        ),
+      ),
+      const SizedBox(width: 8),
+      Text(
+        label,
+        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+      ),
+    ],
+  );
 }
 
 /// Number that counts up when it first appears.
 class _AboutStat extends StatelessWidget {
-  const _AboutStat({required this.value, required this.suffix, required this.label});
+  const _AboutStat({
+    required this.value,
+    required this.suffix,
+    required this.label,
+  });
   final int value;
   final String suffix;
   final String label;
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: 190,
-        child: Column(
-          children: [
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: value.toDouble()),
-              duration: const Duration(milliseconds: 1800),
-              curve: Curves.easeOutCubic,
-              builder: (_, v, _) => Text('${v.round()}$suffix', style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: -1)),
+    width: 190,
+    child: Column(
+      children: [
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: value.toDouble()),
+          duration: const Duration(milliseconds: 1800),
+          curve: Curves.easeOutCubic,
+          builder: (_, v, _) => Text(
+            '${v.round()}$suffix',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 44,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -1,
             ),
-            const SizedBox(height: 4),
-            Text(label.toUpperCase(), style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.6)),
-          ],
+          ),
         ),
-      );
+        const SizedBox(height: 4),
+        Text(
+          label.toUpperCase(),
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.8),
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.6,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 // ---------------------------------------------------------------- premium features
@@ -779,22 +1066,80 @@ class _PremiumFeatures extends StatelessWidget {
   const _PremiumFeatures();
 
   static const _big = [
-    (Icons.auto_awesome_rounded, 'AI learning insights', 'Smart analysis of marks, attendance and homework spots strengths and gaps early, with a personalised study plan for every child.', 'AI POWERED'),
-    (Icons.family_restroom_rounded, 'One app for the whole family', 'Parents, students, teachers and admin each get their own secure portal: live attendance, homework, fees in ₹ and report cards.', 'ALL ROLES'),
+    (
+      Icons.auto_awesome_rounded,
+      'AI learning insights',
+      'Smart analysis of marks, attendance and homework spots strengths and gaps early, with a personalised study plan for every child.',
+      'AI POWERED',
+    ),
+    (
+      Icons.family_restroom_rounded,
+      'One app for the whole family',
+      'Parents, students, teachers and admin each get their own secure portal: live attendance, homework, fees in ₹ and report cards.',
+      'ALL ROLES',
+    ),
   ];
   static const _small = [
-    (Icons.notifications_active_rounded, 'Instant alerts', 'Push, SMS and WhatsApp updates the moment something happens'),
-    (Icons.payments_rounded, 'Online fee payment', 'UPI, cards and net banking with instant digital receipts'),
-    (Icons.gps_fixed_rounded, 'Live bus tracking', 'Real-time GPS location and pick-up alerts'),
-    (Icons.videocam_rounded, 'Online classes', 'Recorded lessons, live sessions and study material anytime'),
-    (Icons.fact_check_rounded, 'Smart attendance', 'Daily and period-wise attendance with instant absence alerts'),
-    (Icons.assessment_rounded, 'Digital report cards', 'Detailed marks, rank trends and downloadable PDFs'),
-    (Icons.forum_rounded, 'Parent-teacher chat', 'Secure messaging and online meeting bookings'),
-    (Icons.event_available_rounded, 'Events & calendar', 'Exams, holidays and activities synced to your phone'),
-    (Icons.local_library_rounded, 'Digital library', 'E-books, worksheets and previous-year papers'),
-    (Icons.verified_user_rounded, 'Bank-grade security', 'Encrypted data and role-based access to every record'),
-    (Icons.translate_rounded, 'Hindi · English', 'Use the app in your preferred language'),
-    (Icons.support_agent_rounded, '24×7 support', 'Quick help from our school support team'),
+    (
+      Icons.notifications_active_rounded,
+      'Instant alerts',
+      'Push, SMS and WhatsApp updates the moment something happens',
+    ),
+    (
+      Icons.payments_rounded,
+      'Online fee payment',
+      'UPI, cards and net banking with instant digital receipts',
+    ),
+    (
+      Icons.gps_fixed_rounded,
+      'Live bus tracking',
+      'Real-time GPS location and pick-up alerts',
+    ),
+    (
+      Icons.videocam_rounded,
+      'Online classes',
+      'Recorded lessons, live sessions and study material anytime',
+    ),
+    (
+      Icons.fact_check_rounded,
+      'Smart attendance',
+      'Daily and period-wise attendance with instant absence alerts',
+    ),
+    (
+      Icons.assessment_rounded,
+      'Digital report cards',
+      'Detailed marks, rank trends and downloadable PDFs',
+    ),
+    (
+      Icons.forum_rounded,
+      'Parent-teacher chat',
+      'Secure messaging and online meeting bookings',
+    ),
+    (
+      Icons.event_available_rounded,
+      'Events & calendar',
+      'Exams, holidays and activities synced to your phone',
+    ),
+    (
+      Icons.local_library_rounded,
+      'Digital library',
+      'E-books, worksheets and previous-year papers',
+    ),
+    (
+      Icons.verified_user_rounded,
+      'Bank-grade security',
+      'Encrypted data and role-based access to every record',
+    ),
+    (
+      Icons.translate_rounded,
+      'Hindi · English',
+      'Use the app in your preferred language',
+    ),
+    (
+      Icons.support_agent_rounded,
+      '24×7 support',
+      'Quick help from our school support team',
+    ),
   ];
 
   @override
@@ -805,41 +1150,89 @@ class _PremiumFeatures extends StatelessWidget {
     return Container(
       width: double.infinity,
       clipBehavior: Clip.hardEdge,
-      padding: EdgeInsets.symmetric(horizontal: narrow ? 20 : 80, vertical: 100),
+      padding: EdgeInsets.symmetric(
+        horizontal: narrow ? 20 : 80,
+        vertical: 100,
+      ),
       decoration: const BoxDecoration(
-        gradient: LinearGradient(colors: [AppColors.deepIndigo, AppColors.indigo, AppColors.deepIndigo], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        gradient: LinearGradient(
+          colors: [
+            AppColors.deepIndigo,
+            AppColors.indigo,
+            AppColors.deepIndigo,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
       ),
       child: Stack(
         children: [
-          Positioned(top: -140, left: -120, child: _glowOrb(AppColors.tealLight, 420)),
-          Positioned(bottom: -160, right: -120, child: _glowOrb(AppColors.tealLight, 460)),
+          Positioned(
+            top: -140,
+            left: -120,
+            child: _glowOrb(AppColors.tealLight, 420),
+          ),
+          Positioned(
+            bottom: -160,
+            right: -120,
+            child: _glowOrb(AppColors.tealLight, 460),
+          ),
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1400),
               child: Column(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(30),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.2),
+                      ),
                     ),
-                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.workspace_premium_rounded, color: Colors.white, size: 18),
-                      SizedBox(width: 8),
-                      Text('PREMIUM FEATURES', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: 2, fontSize: 12)),
-                    ]),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.workspace_premium_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'PREMIUM FEATURES',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 2,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 22),
-                  const _SectionTitle('WHY FAMILIES CHOOSE US', 'A smarter, connected school experience', light: true, mono: true),
+                  const _SectionTitle(
+                    'WHY FAMILIES CHOOSE US',
+                    'A smarter, connected school experience',
+                    light: true,
+                    mono: true,
+                  ),
                   const SizedBox(height: 16),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 720),
                     child: Text(
                       'Everything your child needs, from learning and safety to fees and communication, in one beautiful, secure platform.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 17, height: 1.6, color: Colors.white.withValues(alpha: 0.75)),
+                      style: TextStyle(
+                        fontSize: 17,
+                        height: 1.6,
+                        color: Colors.white.withValues(alpha: 0.75),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 48),
@@ -852,8 +1245,25 @@ class _PremiumFeatures extends StatelessWidget {
                         spacing: gap,
                         runSpacing: gap,
                         children: [
-                          for (final f in _big) SizedBox(width: bigW, child: _PremiumBig(icon: f.$1, title: f.$2, text: f.$3, tag: f.$4)),
-                          for (final f in _small) SizedBox(width: smallW, child: _PremiumSmall(icon: f.$1, title: f.$2, text: f.$3)),
+                          for (final f in _big)
+                            SizedBox(
+                              width: bigW,
+                              child: _PremiumBig(
+                                icon: f.$1,
+                                title: f.$2,
+                                text: f.$3,
+                                tag: f.$4,
+                              ),
+                            ),
+                          for (final f in _small)
+                            SizedBox(
+                              width: smallW,
+                              child: _PremiumSmall(
+                                icon: f.$1,
+                                title: f.$2,
+                                text: f.$3,
+                              ),
+                            ),
                         ],
                       );
                     },
@@ -868,17 +1278,24 @@ class _PremiumFeatures extends StatelessWidget {
   }
 
   static Widget _glowOrb(Color color, double size) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0)]),
-        ),
-      );
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: RadialGradient(
+        colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0)],
+      ),
+    ),
+  );
 }
 
 class _PremiumBig extends StatefulWidget {
-  const _PremiumBig({required this.icon, required this.title, required this.text, required this.tag});
+  const _PremiumBig({
+    required this.icon,
+    required this.title,
+    required this.text,
+    required this.tag,
+  });
   final IconData icon;
   final String title;
   final String text;
@@ -891,49 +1308,91 @@ class _PremiumBigState extends State<_PremiumBig> {
   bool _hover = false;
   @override
   Widget build(BuildContext context) => MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          transform: Matrix4.translationValues(0, _hover ? -8 : 0, 0),
-          padding: const EdgeInsets.all(32),
-          constraints: const BoxConstraints(minHeight: 230),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _hover ? 0.45 : 0.28), blurRadius: _hover ? 50 : 30, offset: const Offset(0, 18))],
+    onEnter: (_) => setState(() => _hover = true),
+    onExit: (_) => setState(() => _hover = false),
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      transform: Matrix4.translationValues(0, _hover ? -8 : 0, 0),
+      padding: const EdgeInsets.all(32),
+      constraints: const BoxConstraints(minHeight: 230),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: _hover ? 0.45 : 0.28),
+            blurRadius: _hover ? 50 : 30,
+            offset: const Offset(0, 18),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(color: AppColors.teal, borderRadius: BorderRadius.circular(18)),
-                    child: Icon(widget.icon, color: Colors.white, size: 32),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(color: AppColors.tealSoft, borderRadius: BorderRadius.circular(20)),
-                    child: Text(widget.tag, style: const TextStyle(color: AppColors.teal, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
-                  ),
-                ],
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: AppColors.teal,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Icon(widget.icon, color: Colors.white, size: 32),
               ),
-              const SizedBox(height: 24),
-              Text(widget.title, style: const TextStyle(color: AppColors.indigo, fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
-              const SizedBox(height: 10),
-              Text(widget.text, style: const TextStyle(color: AppColors.textSecondary, fontSize: 15.5, height: 1.6)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.tealSoft,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  widget.tag,
+                  style: const TextStyle(
+                    color: AppColors.teal,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+              ),
             ],
           ),
-        ),
-      );
+          const SizedBox(height: 24),
+          Text(
+            widget.title,
+            style: const TextStyle(
+              color: AppColors.indigo,
+              fontSize: 26,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.5,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            widget.text,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 15.5,
+              height: 1.6,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _PremiumSmall extends StatefulWidget {
-  const _PremiumSmall({required this.icon, required this.title, required this.text});
+  const _PremiumSmall({
+    required this.icon,
+    required this.title,
+    required this.text,
+  });
   final IconData icon;
   final String title;
   final String text;
@@ -945,36 +1404,65 @@ class _PremiumSmallState extends State<_PremiumSmall> {
   bool _hover = false;
   @override
   Widget build(BuildContext context) => MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          transform: Matrix4.translationValues(0, _hover ? -6 : 0, 0),
-          padding: const EdgeInsets.all(22),
-          constraints: const BoxConstraints(minHeight: 168),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: _hover ? 0.13 : 0.07),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: _hover ? Colors.white.withValues(alpha: 0.85) : Colors.white.withValues(alpha: 0.18)),
-            boxShadow: _hover ? [BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 30, offset: const Offset(0, 12))] : null,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-                child: Icon(widget.icon, color: AppColors.teal, size: 24),
-              ),
-              const SizedBox(height: 16),
-              Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              Text(widget.text, style: TextStyle(color: Colors.white.withValues(alpha: 0.7), height: 1.5, fontSize: 14)),
-            ],
-          ),
+    onEnter: (_) => setState(() => _hover = true),
+    onExit: (_) => setState(() => _hover = false),
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      transform: Matrix4.translationValues(0, _hover ? -6 : 0, 0),
+      padding: const EdgeInsets.all(22),
+      constraints: const BoxConstraints(minHeight: 168),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: _hover ? 0.13 : 0.07),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: _hover
+              ? Colors.white.withValues(alpha: 0.85)
+              : Colors.white.withValues(alpha: 0.18),
         ),
-      );
+        boxShadow: _hover
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.3),
+                  blurRadius: 30,
+                  offset: const Offset(0, 12),
+                ),
+              ]
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(widget.icon, color: AppColors.teal, size: 24),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            widget.title,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            widget.text,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.7),
+              height: 1.5,
+              fontSize: 14,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------- facilities
@@ -987,51 +1475,116 @@ class _Facilities extends StatelessWidget {
     final narrow = w < 900;
     final cols = narrow ? 1 : (w < 1200 ? 2 : 3);
     const items = [
-      (Icons.school_rounded, 'Qualified teachers', 'Experienced, caring and trained educators who know every child by name.'),
-      (Icons.devices_rounded, 'Smart classrooms', 'Digital boards, projectors and e-learning content in every class.'),
-      (Icons.science_rounded, 'Science & computer labs', 'Hands-on experiments, coding and robotics for curious minds.'),
-      (Icons.menu_book_rounded, 'Library & reading room', 'Thousands of books in Hindi and English, plus a quiet study space.'),
-      (Icons.sports_basketball_rounded, 'Sports & playground', 'Cricket, football, athletics and indoor games with trained coaches.'),
-      (Icons.palette_rounded, 'Music, dance & art', 'Creative studios and annual events to build confidence and talent.'),
-      (Icons.health_and_safety_rounded, 'Safe & supportive campus', 'CCTV, trained security, a first-aid room and caring staff.'),
-      (Icons.directions_bus_rounded, 'Safe transport', 'GPS-tracked buses with attendants on every route.'),
-      (Icons.restaurant_rounded, 'Healthy canteen', 'Fresh, hygienic and nutritious meals prepared daily.'),
+      (
+        Icons.school_rounded,
+        'Qualified teachers',
+        'Experienced, caring and trained educators who know every child by name.',
+      ),
+      (
+        Icons.devices_rounded,
+        'Smart classrooms',
+        'Digital boards, projectors and e-learning content in every class.',
+      ),
+      (
+        Icons.science_rounded,
+        'Science & computer labs',
+        'Hands-on experiments, coding and robotics for curious minds.',
+      ),
+      (
+        Icons.menu_book_rounded,
+        'Library & reading room',
+        'Thousands of books in Hindi and English, plus a quiet study space.',
+      ),
+      (
+        Icons.sports_basketball_rounded,
+        'Sports & playground',
+        'Cricket, football, athletics and indoor games with trained coaches.',
+      ),
+      (
+        Icons.palette_rounded,
+        'Music, dance & art',
+        'Creative studios and annual events to build confidence and talent.',
+      ),
+      (
+        Icons.health_and_safety_rounded,
+        'Safe & supportive campus',
+        'CCTV, trained security, a first-aid room and caring staff.',
+      ),
+      (
+        Icons.directions_bus_rounded,
+        'Safe transport',
+        'GPS-tracked buses with attendants on every route.',
+      ),
+      (
+        Icons.restaurant_rounded,
+        'Healthy canteen',
+        'Fresh, hygienic and nutritious meals prepared daily.',
+      ),
     ];
     final image = Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(28),
-        boxShadow: [BoxShadow(color: AppColors.indigo.withValues(alpha: 0.28), blurRadius: 50, offset: const Offset(0, 24))],
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.indigo.withValues(alpha: 0.28),
+            blurRadius: 50,
+            offset: const Offset(0, 24),
+          ),
+        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(28),
-        child: Image.asset('assets/images/facilities_admissions.png', fit: BoxFit.fitWidth, width: double.infinity),
+        child: Image.asset(
+          'assets/images/facilities_admissions.png',
+          fit: BoxFit.fitWidth,
+          width: double.infinity,
+        ),
       ),
     );
     Widget card(IconData icon, String title, String text) => Container(
-          padding: const EdgeInsets.all(22),
-          constraints: const BoxConstraints(minHeight: 170),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.teal.withValues(alpha: 0.14)),
-            boxShadow: [BoxShadow(color: AppColors.teal.withValues(alpha: 0.08), blurRadius: 20, offset: const Offset(0, 8))],
+      padding: const EdgeInsets.all(22),
+      constraints: const BoxConstraints(minHeight: 170),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.teal.withValues(alpha: 0.14)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.teal.withValues(alpha: 0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(gradient: AppGradients.accentGradient, borderRadius: BorderRadius.circular(14)),
-                child: Icon(icon, color: Colors.white, size: 26),
-              ),
-              const SizedBox(height: 14),
-              Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-              const SizedBox(height: 6),
-              Text(text, style: const TextStyle(color: AppColors.textSecondary, height: 1.5)),
-            ],
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              gradient: AppGradients.accentGradient,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(icon, color: Colors.white, size: 26),
           ),
-        );
+          const SizedBox(height: 14),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            text,
+            style: const TextStyle(color: AppColors.textSecondary, height: 1.5),
+          ),
+        ],
+      ),
+    );
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: narrow ? 20 : 80, vertical: 90),
@@ -1041,14 +1594,21 @@ class _Facilities extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 1400),
           child: Column(
             children: [
-              const _SectionTitle('SCHOOL FACILITIES', 'Modern spaces to learn, play and grow'),
+              const _SectionTitle(
+                'SCHOOL FACILITIES',
+                'Modern spaces to learn, play and grow',
+              ),
               const SizedBox(height: 18),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: 760),
                 child: Text(
                   'From smart classrooms to sports grounds, every corner of our campus is designed to keep children safe, curious and happy.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 17, height: 1.6, color: AppColors.textSecondary),
+                  style: TextStyle(
+                    fontSize: 17,
+                    height: 1.6,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
               const SizedBox(height: 40),
@@ -1061,7 +1621,10 @@ class _Facilities extends StatelessWidget {
                   return Wrap(
                     spacing: gap,
                     runSpacing: gap,
-                    children: [for (final f in items) SizedBox(width: cw, child: card(f.$1, f.$2, f.$3))],
+                    children: [
+                      for (final f in items)
+                        SizedBox(width: cw, child: card(f.$1, f.$2, f.$3)),
+                    ],
                   );
                 },
               ),
@@ -1215,10 +1778,7 @@ class _PortalCardWidget extends StatelessWidget {
   final _RoleCard roleCard;
   final bool isHovered;
 
-  const _PortalCardWidget({
-    required this.roleCard,
-    required this.isHovered,
-  });
+  const _PortalCardWidget({required this.roleCard, required this.isHovered});
 
   @override
   Widget build(BuildContext context) {
@@ -1268,7 +1828,9 @@ class _PortalCardWidget extends StatelessWidget {
               end: Alignment.bottomRight,
             ),
           ),
-          child: _Glass(radius: 20, child: Padding(
+          child: _Glass(
+            radius: 20,
+            child: Padding(
               padding: const EdgeInsets.all(28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1292,11 +1854,7 @@ class _PortalCardWidget extends StatelessWidget {
                         ),
                       ],
                     ),
-                    child: Icon(
-                      roleCard.icon,
-                      color: roleCard.color,
-                      size: 36,
-                    ),
+                    child: Icon(roleCard.icon, color: roleCard.color, size: 36),
                   ),
                   const SizedBox(height: 20),
 
@@ -1311,31 +1869,36 @@ class _PortalCardWidget extends StatelessWidget {
                   ),
 
                   // Hindi text
-                  Text(
-                    roleCard.hindi,
-                    style: AppTypography.hindi,
-                  ),
+                  Text(roleCard.hindi, style: AppTypography.hindi),
                   const SizedBox(height: 16),
 
                   // Features list
-                  ...roleCard.features.map((feature) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle_rounded, color: roleCard.color, size: 18),
-                        const SizedBox(width: 10),
-                        Flexible(child: Text(
-                          feature,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
+                  ...roleCard.features.map(
+                    (feature) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.check_circle_rounded,
+                            color: roleCard.color,
+                            size: 18,
                           ),
-                        )),
-                      ],
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              feature,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  )),
+                  ),
 
                   const Spacer(),
 
@@ -1344,7 +1907,10 @@ class _PortalCardWidget extends StatelessWidget {
                     width: double.infinity,
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [roleCard.color, roleCard.color.withValues(alpha: 0.8)],
+                        colors: [
+                          roleCard.color,
+                          roleCard.color.withValues(alpha: 0.8),
+                        ],
                       ),
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -1388,7 +1954,6 @@ class _PortalCardWidget extends StatelessWidget {
   }
 }
 
-
 // ---------------------------------------------------------------- academics
 
 class _Academics extends StatelessWidget {
@@ -1396,13 +1961,34 @@ class _Academics extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const levels = [
-      (Icons.child_care_rounded, 'Primary', 'Classes 1–5', 'Foundations in language, numbers and curiosity through play and activity.', Color(0xFFFF6B6B)),
-      (Icons.auto_stories_rounded, 'Middle school', 'Classes 6–8', 'Science, social studies and languages, with projects and labs.', Color(0xFF9B1B3D)),
-      (Icons.workspace_premium_rounded, 'Secondary', 'Classes 9–12', 'Board preparation, streams and career guidance.', Color(0xFFFFB84D)),
+      (
+        Icons.child_care_rounded,
+        'Primary',
+        'Classes 1–5',
+        'Foundations in language, numbers and curiosity through play and activity.',
+        Color(0xFFFF6B6B),
+      ),
+      (
+        Icons.auto_stories_rounded,
+        'Middle school',
+        'Classes 6–8',
+        'Science, social studies and languages, with projects and labs.',
+        Color(0xFF9B1B3D),
+      ),
+      (
+        Icons.workspace_premium_rounded,
+        'Secondary',
+        'Classes 9–12',
+        'Board preparation, streams and career guidance.',
+        Color(0xFFFFB84D),
+      ),
     ];
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80, vertical: 90),
+      padding: EdgeInsets.symmetric(
+        horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80,
+        vertical: 90,
+      ),
       color: const Color(0xFFFBEFEF),
       child: Column(
         children: [
@@ -1423,7 +2009,13 @@ class _Academics extends StatelessWidget {
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(22),
                       border: Border(top: BorderSide(color: l.$5, width: 4)),
-                      boxShadow: [BoxShadow(color: l.$5.withValues(alpha: 0.16), blurRadius: 30, offset: const Offset(0, 14))],
+                      boxShadow: [
+                        BoxShadow(
+                          color: l.$5.withValues(alpha: 0.16),
+                          blurRadius: 30,
+                          offset: const Offset(0, 14),
+                        ),
+                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1431,14 +2023,37 @@ class _Academics extends StatelessWidget {
                         Container(
                           width: 60,
                           height: 60,
-                          decoration: BoxDecoration(shape: BoxShape.circle, color: l.$5.withValues(alpha: 0.16)),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: l.$5.withValues(alpha: 0.16),
+                          ),
                           child: Icon(l.$1, color: l.$5, size: 30),
                         ),
                         const SizedBox(height: 18),
-                        Text(l.$2, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-                        Text(l.$3, style: TextStyle(fontWeight: FontWeight.w700, color: l.$5)),
+                        Text(
+                          l.$2,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          l.$3,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: l.$5,
+                          ),
+                        ),
                         const SizedBox(height: 12),
-                        Text(l.$4, style: const TextStyle(fontSize: 15, height: 1.55, color: AppColors.textSecondary)),
+                        Text(
+                          l.$4,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            height: 1.55,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1457,7 +2072,9 @@ class _Counters extends StatelessWidget {
   const _Counters({super.key, required this.visible});
   final bool visible;
 
-  static String _fmt(int v) => v >= 1000 ? '${v ~/ 1000},${(v % 1000).toString().padLeft(3, '0')}' : '$v';
+  static String _fmt(int v) => v >= 1000
+      ? '${v ~/ 1000},${(v % 1000).toString().padLeft(3, '0')}'
+      : '$v';
 
   @override
   Widget build(BuildContext context) {
@@ -1471,11 +2088,18 @@ class _Counters extends StatelessWidget {
     ];
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80, vertical: 90),
+      padding: EdgeInsets.symmetric(
+        horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80,
+        vertical: 90,
+      ),
       decoration: const BoxDecoration(gradient: AppGradients.heroGradient),
       child: Column(
         children: [
-          const _SectionTitle('BY THE NUMBERS', 'Our Numerical Impact', light: true),
+          const _SectionTitle(
+            'BY THE NUMBERS',
+            'Our Numerical Impact',
+            light: true,
+          ),
           const SizedBox(height: 48),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1200),
@@ -1487,11 +2111,17 @@ class _Counters extends StatelessWidget {
                 for (final s in stats)
                   Container(
                     width: 180,
-                    padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 28,
+                      horizontal: 12,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 1.5),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        width: 1.5,
+                      ),
                     ),
                     child: Column(
                       children: [
@@ -1503,11 +2133,22 @@ class _Counters extends StatelessWidget {
                           curve: Curves.easeOutCubic,
                           builder: (_, t, _) => Text(
                             '${_fmt((s.$2 * t).round())}${s.$3}',
-                            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Colors.white),
+                            style: const TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(s.$4, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.8))),
+                        Text(
+                          s.$4,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white.withValues(alpha: 0.8),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1527,13 +2168,34 @@ class _NewsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const news = [
-      (Icons.celebration_rounded, 'Annual Day Celebrations', '15 Dec 2026', 'Students showcase dance, music and drama on stage.', Color(0xFFFF6B6B)),
-      (Icons.science_rounded, 'Science Exhibition', '28 Nov 2026', 'Class 6–10 projects judged by guest scientists.', Color(0xFF9B1B3D)),
-      (Icons.sports_cricket_rounded, 'Inter-School Cricket Win', '12 Nov 2026', 'Our U-16 team brings home the district trophy.', Color(0xFFFFB84D)),
+      (
+        Icons.celebration_rounded,
+        'Annual Day Celebrations',
+        '15 Dec 2026',
+        'Students showcase dance, music and drama on stage.',
+        Color(0xFFFF6B6B),
+      ),
+      (
+        Icons.science_rounded,
+        'Science Exhibition',
+        '28 Nov 2026',
+        'Class 6–10 projects judged by guest scientists.',
+        Color(0xFF9B1B3D),
+      ),
+      (
+        Icons.sports_cricket_rounded,
+        'Inter-School Cricket Win',
+        '12 Nov 2026',
+        'Our U-16 team brings home the district trophy.',
+        Color(0xFFFFB84D),
+      ),
     ];
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80, vertical: 90),
+      padding: EdgeInsets.symmetric(
+        horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80,
+        vertical: 90,
+      ),
       color: AppColors.bgLight,
       child: Column(
         children: [
@@ -1553,7 +2215,13 @@ class _NewsSection extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(22),
-                      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.07), blurRadius: 28, offset: const Offset(0, 12))],
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.07),
+                          blurRadius: 28,
+                          offset: const Offset(0, 12),
+                        ),
+                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1561,21 +2229,65 @@ class _NewsSection extends StatelessWidget {
                         Container(
                           height: 170,
                           width: double.infinity,
-                          decoration: BoxDecoration(gradient: LinearGradient(colors: [n.$5, n.$5.withValues(alpha: 0.55), AppColors.indigo], begin: Alignment.topLeft, end: Alignment.bottomRight)),
-                          child: Icon(n.$1, color: Colors.white.withValues(alpha: 0.9), size: 64),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                n.$5,
+                                n.$5.withValues(alpha: 0.55),
+                                AppColors.indigo,
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                          ),
+                          child: Icon(
+                            n.$1,
+                            color: Colors.white.withValues(alpha: 0.9),
+                            size: 64,
+                          ),
                         ),
                         Padding(
                           padding: const EdgeInsets.all(24),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(n.$3, style: TextStyle(color: n.$5, fontWeight: FontWeight.w800, fontSize: 13, letterSpacing: 0.5)),
+                              Text(
+                                n.$3,
+                                style: TextStyle(
+                                  color: n.$5,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
                               const SizedBox(height: 8),
-                              Text(n.$2, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                              Text(
+                                n.$2,
+                                style: const TextStyle(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
                               const SizedBox(height: 8),
-                              Text(n.$4, style: const TextStyle(fontSize: 15, height: 1.5, color: AppColors.textSecondary)),
+                              Text(
+                                n.$4,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  height: 1.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
                               const SizedBox(height: 14),
-                              const Text('READ MORE  →', style: TextStyle(color: AppColors.teal, fontWeight: FontWeight.w800, fontSize: 13, letterSpacing: 0.5)),
+                              const Text(
+                                'READ MORE  →',
+                                style: TextStyle(
+                                  color: AppColors.teal,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -1597,19 +2309,26 @@ class _BannerStrip extends StatelessWidget {
   const _BannerStrip();
   @override
   Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        color: const Color(0xFFFFF6EE),
-        padding: EdgeInsets.symmetric(horizontal: MediaQuery.of(context).size.width < 900 ? 16 : 80, vertical: 56),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Image.asset('assets/images/back_to_school_banner.png', fit: BoxFit.cover, width: double.infinity),
-            ),
+    width: double.infinity,
+    color: const Color(0xFFFFF6EE),
+    padding: EdgeInsets.symmetric(
+      horizontal: MediaQuery.of(context).size.width < 900 ? 16 : 80,
+      vertical: 56,
+    ),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1200),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Image.asset(
+            'assets/images/back_to_school_banner.png',
+            fit: BoxFit.cover,
+            width: double.infinity,
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _AdmissionBand extends StatelessWidget {
@@ -1623,36 +2342,79 @@ class _AdmissionBand extends StatelessWidget {
         width: narrow ? 260 : 300,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 40, offset: const Offset(0, 18))],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.4),
+              blurRadius: 40,
+              offset: const Offset(0, 18),
+            ),
+          ],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(18),
-          child: Image.asset('assets/images/admission_poster.png', fit: BoxFit.cover),
+          child: Image.asset(
+            'assets/images/admission_poster.png',
+            fit: BoxFit.cover,
+          ),
         ),
       ),
     );
     final words = Column(
-      crossAxisAlignment: narrow ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      crossAxisAlignment: narrow
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
-        Text("We're waiting for you", style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: narrow ? 16 : 20, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
+        Text(
+          "We're waiting for you",
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.85),
+            fontSize: narrow ? 16 : 20,
+            letterSpacing: 1.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         const SizedBox(height: 8),
-        Text('Join us today', textAlign: narrow ? TextAlign.center : TextAlign.start, style: TextStyle(color: Colors.white, fontSize: narrow ? 40 : 72, fontWeight: FontWeight.w900, letterSpacing: -1.5, height: 1.05)),
+        Text(
+          'Join us today',
+          textAlign: narrow ? TextAlign.center : TextAlign.start,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: narrow ? 40 : 72,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -1.5,
+            height: 1.05,
+          ),
+        ),
         const SizedBox(height: 30),
-        _WhiteButton(label: 'ADMISSION ENQUIRY', onTap: () => _enquiry(context)),
+        _WhiteButton(
+          label: 'ADMISSION ENQUIRY',
+          onTap: () => _enquiry(context),
+        ),
       ],
     );
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: 24, vertical: narrow ? 64 : 90),
       decoration: const BoxDecoration(
-        gradient: LinearGradient(colors: [Color(0xFF2A0710), Color(0xFF5A0F25), Color(0xFF800020)], begin: Alignment.centerLeft, end: Alignment.centerRight),
+        gradient: LinearGradient(
+          colors: [Color(0xFF2A0710), Color(0xFF5A0F25), Color(0xFF800020)],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
       ),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1100),
           child: narrow
               ? Column(children: [words, const SizedBox(height: 40), poster])
-              : Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Expanded(child: words), const SizedBox(width: 40), poster]),
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(child: words),
+                    const SizedBox(width: 40),
+                    poster,
+                  ],
+                ),
         ),
       ),
     );
@@ -1665,23 +2427,37 @@ class _FooterSection extends StatelessWidget {
   const _FooterSection({super.key});
 
   Widget _col(String title, List<(String, VoidCallback?)> items) => SizedBox(
-        width: 200,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w800, letterSpacing: 1.5, fontSize: 13)),
-            const SizedBox(height: 14),
-            for (final i in items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: InkWell(
-                  onTap: i.$2,
-                  child: Text(i.$1, style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 15)),
+    width: 200,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            color: AppColors.gold,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.5,
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 14),
+        for (final i in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: InkWell(
+              onTap: i.$2,
+              child: Text(
+                i.$1,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.8),
+                  fontSize: 15,
                 ),
               ),
-          ],
-        ),
-      );
+            ),
+          ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1704,32 +2480,95 @@ class _FooterSection extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(children: [
-                          Container(width: 42, height: 42, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AppGradients.accentGradient), child: const Icon(Icons.school_rounded, color: Colors.white, size: 22)),
-                          const SizedBox(width: 12),
-                          const Text('School Platform', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-                        ]),
+                        Row(
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: AppGradients.accentGradient,
+                              ),
+                              child: const Icon(
+                                Icons.school_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            const Text(
+                              'School Platform',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 16),
-                        Text('Learning today, leading tomorrow. One home for students, parents, teachers and the school office.', style: TextStyle(color: Colors.white.withValues(alpha: 0.7), height: 1.6)),
+                        Text(
+                          'Learning today, leading tomorrow. One home for students, parents, teachers and the school office.',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            height: 1.6,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  _col('QUICK LINKS', [('About', () => _go(_aboutKey)), ('Academics', () => _go(_academicsKey)), ('News & events', () => _go(_newsKey)), ('Admission', () => _go(_admissionKey))]),
-                  _col('PORTALS', [('Parent', () => _go(_portalKey)), ('Student', () => _go(_portalKey)), ('Teacher', () => _go(_portalKey)), ('School admin', () => _go(_portalKey))]),
+                  _col('QUICK LINKS', [
+                    ('About', () => _go(_aboutKey)),
+                    ('Academics', () => _go(_academicsKey)),
+                    ('News & events', () => _go(_newsKey)),
+                    ('Admission', () => _go(_admissionKey)),
+                  ]),
+                  _col('PORTALS', [
+                    ('Parent', () => _go(_portalKey)),
+                    ('Student', () => _go(_portalKey)),
+                    ('Teacher', () => _go(_portalKey)),
+                    ('School admin', () => _go(_portalKey)),
+                  ]),
                   _col('CONTACT', [
                     ('School office', null),
-                    if (SchoolContact.address.isNotEmpty) (SchoolContact.address, null),
-                    if (SchoolContact.phone.isNotEmpty) (SchoolContact.phone, null),
-                    if (SchoolContact.email.isNotEmpty) (SchoolContact.email, null),
-                    ('Privacy policy', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen.privacy()))),
-                    ('Terms of use', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen.terms()))),
+                    if (SchoolContact.address.isNotEmpty)
+                      (SchoolContact.address, null),
+                    if (SchoolContact.phone.isNotEmpty)
+                      (SchoolContact.phone, null),
+                    if (SchoolContact.email.isNotEmpty)
+                      (SchoolContact.email, null),
+                    (
+                      'Privacy policy',
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LegalScreen.privacy(),
+                        ),
+                      ),
+                    ),
+                    (
+                      'Terms of use',
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LegalScreen.terms(),
+                        ),
+                      ),
+                    ),
                   ]),
                 ],
               ),
               const SizedBox(height: 40),
               _TricolourStrip(),
               const SizedBox(height: 18),
-              Text('© 2026 School Platform · Made with ♥ in India · जय हिन्द', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 13)),
+              Text(
+                '© 2026 School Platform · Made with ♥ in India · जय हिन्द',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: 13,
+                ),
+              ),
             ],
           ),
         ),
@@ -1746,12 +2585,12 @@ class _Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: child,
-        ),
-      );
+    borderRadius: BorderRadius.circular(radius),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      child: child,
+    ),
+  );
 }
 
 /// Two thin parallel lines used beside the hero subtitle.
@@ -1760,7 +2599,14 @@ class _DoubleLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final line = Container(width: 64, height: 1.2, color: Colors.white.withValues(alpha: 0.75));
-    return Column(mainAxisSize: MainAxisSize.min, children: [line, const SizedBox(height: 4), line]);
+    final line = Container(
+      width: 64,
+      height: 1.2,
+      color: Colors.white.withValues(alpha: 0.75),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [line, const SizedBox(height: 4), line],
+    );
   }
 }
