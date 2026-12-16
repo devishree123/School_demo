@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/school_directory.dart';
 import '../theme.dart';
 import '../widgets/tilt_card.dart';
 import 'login_screen.dart';
@@ -1616,6 +1617,8 @@ class _RolePortalsSection extends StatefulWidget {
 
 class _RolePortalsSectionState extends State<_RolePortalsSection> {
   int hoveredIndex = -1;
+  String? _schoolId;
+  String _schoolName = '';
 
   @override
   Widget build(BuildContext context) {
@@ -1662,7 +1665,7 @@ class _RolePortalsSectionState extends State<_RolePortalsSection> {
       child: Column(
         children: [
           const Text(
-            'Choose Your Portal',
+            'Choose Your School',
             style: TextStyle(
               fontSize: 42,
               fontWeight: FontWeight.w900,
@@ -1680,10 +1683,52 @@ class _RolePortalsSectionState extends State<_RolePortalsSection> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Sign in with your role to access your personalized dashboard',
+            'Select your school first, then choose your portal to sign in',
             style: AppTypography.cardSubtitle,
           ),
-          const SizedBox(height: 48),
+          const SizedBox(height: 28),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: StreamBuilder<List<({String id, String name, String city})>>(
+              stream: SchoolDirectory.active(),
+              builder: (context, snap) {
+                final schools = snap.data ?? const [];
+                final valid = schools.any((e) => e.id == _schoolId);
+                return DropdownButtonFormField<String>(
+                  initialValue: valid ? _schoolId : null,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: snap.hasError
+                        ? 'Could not load schools'
+                        : (snap.hasData && schools.isEmpty
+                              ? 'No schools available yet'
+                              : 'Select your school'),
+                    prefixIcon: const Icon(Icons.school_outlined),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  items: [
+                    for (final e in schools)
+                      DropdownMenuItem(
+                        value: e.id,
+                        child: Text(
+                          e.city.isEmpty ? e.name : '${e.name} · ${e.city}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _schoolId = v;
+                    _schoolName = schools.firstWhere((e) => e.id == v).name;
+                  }),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 40),
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -1697,9 +1742,14 @@ class _RolePortalsSectionState extends State<_RolePortalsSection> {
             itemBuilder: (context, index) => MouseRegion(
               onEnter: (_) => setState(() => hoveredIndex = index),
               onExit: (_) => setState(() => hoveredIndex = -1),
-              child: _PortalCardWidget(
-                roleCard: roles[index],
-                isHovered: hoveredIndex == index,
+              child: Opacity(
+                opacity: _schoolId == null ? 0.5 : 1,
+                child: _PortalCardWidget(
+                  roleCard: roles[index],
+                  isHovered: _schoolId != null && hoveredIndex == index,
+                  schoolId: _schoolId,
+                  schoolName: _schoolName,
+                ),
               ),
             ),
           ),
@@ -1730,28 +1780,47 @@ class _RoleCard {
 class _PortalCardWidget extends StatelessWidget {
   final _RoleCard roleCard;
   final bool isHovered;
+  final String? schoolId;
+  final String schoolName;
 
-  const _PortalCardWidget({required this.roleCard, required this.isHovered});
+  const _PortalCardWidget({
+    required this.roleCard,
+    required this.isHovered,
+    required this.schoolId,
+    required this.schoolName,
+  });
 
   @override
   Widget build(BuildContext context) {
     return TiltCard(
-      onTap: () => Navigator.push(
-        context,
-        PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 600),
-          pageBuilder: (_, anim, _) => LoginScreen(role: roleCard.role),
-          transitionsBuilder: (_, anim, _, child) => FadeTransition(
-            opacity: anim,
-            child: ScaleTransition(
-              scale: Tween(begin: 0.92, end: 1.0).animate(
-                CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
+      onTap: () {
+        if (schoolId == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Please select your school first.')),
+          );
+          return;
+        }
+        Navigator.push(
+          context,
+          PageRouteBuilder(
+            transitionDuration: const Duration(milliseconds: 600),
+            pageBuilder: (_, anim, _) => LoginScreen(
+              role: roleCard.role,
+              schoolId: schoolId,
+              schoolName: schoolName,
+            ),
+            transitionsBuilder: (_, anim, _, child) => FadeTransition(
+              opacity: anim,
+              child: ScaleTransition(
+                scale: Tween(begin: 0.92, end: 1.0).animate(
+                  CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
+                ),
+                child: child,
               ),
-              child: child,
             ),
           ),
-        ),
-      ),
+        );
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 400),
         curve: Curves.easeOutCubic,

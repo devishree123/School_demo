@@ -6,8 +6,17 @@ import 'legal_screen.dart';
 
 /// Sign-in page for one role. The account must really be that role.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.role});
+  const LoginScreen({
+    super.key,
+    required this.role,
+    this.schoolId,
+    this.schoolName,
+  });
   final String role;
+
+  /// The school chosen on the landing page. When set, only people of that school can sign in here.
+  final String? schoolId;
+  final String? schoolName;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -42,9 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (_name.text.trim().isEmpty ||
           _roll.text.trim().isEmpty ||
           _pin.text.trim().isEmpty) {
-        setState(
-          () => _error = 'Enter your full name, roll number and PIN.',
-        );
+        setState(() => _error = 'Enter your full name, roll number and PIN.');
         return;
       }
     } else if (_email.text.trim().isEmpty || _password.text.isEmpty) {
@@ -67,6 +74,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (p == null) {
         await AuthService.signOut();
         throw 'This login is not set up yet. Please contact your school.';
+      }
+      if (widget.schoolId != null && p.schoolId != widget.schoolId) {
+        await AuthService.signOut();
+        throw 'This login does not belong to ${widget.schoolName ?? 'the school you chose'}. Go back and choose your own school.';
       }
       if (p.role != widget.role) {
         await AuthService.signOut();
@@ -171,10 +182,13 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
-                              'School Platform',
+                            Text(
+                              widget.schoolName ?? 'School Platform',
                               textAlign: TextAlign.center,
-                              style: TextStyle(color: AppColors.muted),
+                              style: const TextStyle(
+                                color: AppColors.muted,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             const SizedBox(height: 20),
                             if (_byRoll) ...[
@@ -274,8 +288,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                 child: const Text('Forgot password?'),
                               ),
                             const SizedBox(height: 8),
-                            const Text('By signing in you agree to the terms of use and privacy policy.',
-                                textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                            const Text(
+                              'By signing in you agree to the terms of use and privacy policy.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.muted,
+                              ),
+                            ),
                             const SizedBox(height: 4),
                             const LegalLinks(),
                           ],

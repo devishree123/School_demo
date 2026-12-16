@@ -24,7 +24,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(real.map((d) => d.exceptionAsString()).toList(), isEmpty);
-      expect(find.text('Choose Your Portal'), findsOneWidget);
+      expect(find.text('Choose Your School'), findsOneWidget);
       expect(find.text('Parent'), findsWidgets);
       expect(find.text('Student'), findsWidgets);
       expect(find.text('Teacher'), findsWidgets);

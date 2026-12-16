@@ -160,6 +160,15 @@ service cloud.firestore {
       allow delete: if isOwner() || isAdminOf(resource.data.schoolId);
     }
 
+    // Public list of onboarded schools for the landing page picker (name, city, active only).
+    match /schoolDirectory/{schoolId} {
+      allow read: if true;
+      allow write: if isOwner();
+      allow update: if isAdminOf(schoolId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) &&
+        request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80;
+    }
+
     match /schools/{schoolId} {
       allow read: if isOwner() || isMemberOf(schoolId);
       allow write: if isOwner();

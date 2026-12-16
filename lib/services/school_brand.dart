@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import 'auth_service.dart';
+import 'school_directory.dart';
 
 /// A school's own name and logo, shown in every app header instead of "School Platform".
 ///
@@ -54,7 +55,9 @@ class SchoolBrand {
     try {
       codec = await ui.instantiateImageCodec(picked, targetWidth: logoSide);
     } catch (_) {
-      throw const FormatException('That file is not a picture. Please choose a PNG or JPG.');
+      throw const FormatException(
+        'That file is not a picture. Please choose a PNG or JPG.',
+      );
     }
     final frame = await codec.getNextFrame();
     final img = frame.image;
@@ -64,11 +67,16 @@ class SchoolBrand {
       final c2 = await ui.instantiateImageCodec(picked, targetHeight: logoSide);
       fitted = (await c2.getNextFrame()).image;
     }
-    final bytes = (await fitted.toByteData(format: ui.ImageByteFormat.png))?.buffer.asUint8List();
-    if (bytes == null) throw const FormatException('That picture could not be read.');
+    final bytes = (await fitted.toByteData(format: ui.ImageByteFormat.png))
+        ?.buffer
+        .asUint8List();
+    if (bytes == null)
+      throw const FormatException('That picture could not be read.');
     final text = base64Encode(bytes);
     if (text.length > maxLogoChars) {
-      throw const FormatException('That logo is too detailed. Please choose a simpler or smaller picture.');
+      throw const FormatException(
+        'That logo is too detailed. Please choose a simpler or smaller picture.',
+      );
     }
     return text;
   }
@@ -83,7 +91,8 @@ class SchoolBrand {
     String contactEmail = '',
     String? logoBase64,
   }) async {
-    if (name.trim().isEmpty) throw ArgumentError('Please enter the school name.');
+    if (name.trim().isEmpty)
+      throw ArgumentError('Please enter the school name.');
     final data = <String, dynamic>{
       'name': name.trim(),
       'phone': phone.trim(),
@@ -93,7 +102,9 @@ class SchoolBrand {
     if (logoBase64 != null) data['logo'] = logoBase64;
     final ref = AuthService.db.collection('schools').doc(schoolId);
     await ref.update(data);
+    await SchoolDirectory.rename(schoolId, name.trim());
     // The signed-in admin sees the change straight away.
-    if (AuthService.profile?.schoolId == schoolId) load((await ref.get()).data());
+    if (AuthService.profile?.schoolId == schoolId)
+      load((await ref.get()).data());
   }
 }

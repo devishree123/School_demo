@@ -998,6 +998,16 @@ t('admin cannot add an audit entry', 'admin1', 'create', 'auditLog/a2', 'DENY', 
 t('admin cannot read the audit log', 'admin1', 'get', 'auditLog/a1', 'DENY');
 t('student cannot read the audit log', 's1', 'get', 'auditLog/a1', 'DENY');
 
+// Public school list (landing page picker)
+db[`schoolDirectory/${S}`] = { name: 'ABC', city: 'Chennai', active: true };
+t('signed-out visitor reads the school list', null, 'get', `schoolDirectory/${S}`, 'ALLOW');
+t('signed-out visitor cannot add a school to the list', null, 'create', 'schoolDirectory/zzz', 'DENY', { name: 'Fake', city: '', active: true });
+t('student cannot edit the school list', 's1', 'update', `schoolDirectory/${S}`, 'DENY', { name: 'Hacked', city: 'Chennai', active: true });
+t('owner adds a school to the list', 'owner', 'create', 'schoolDirectory/new1', 'ALLOW', { name: 'New', city: 'X', active: true });
+t('admin renames own school in the list', 'admin1', 'update', `schoolDirectory/${S}`, 'ALLOW', { name: 'ABC Renamed', city: 'Chennai', active: true });
+t('admin cannot switch own school off in the list', 'admin1', 'update', `schoolDirectory/${S}`, 'DENY', { name: 'ABC', city: 'Chennai', active: false });
+t('admin of another school cannot rename', 'admin2', 'update', `schoolDirectory/${S}`, 'DENY', { name: 'Stolen', city: 'Chennai', active: true });
+
 async function main() {
   const tok = token();
   let failed = 0;
