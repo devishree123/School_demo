@@ -598,11 +598,11 @@ class _TickerState extends State<_Ticker> with SingleTickerProviderStateMixin {
 // ---------------------------------------------------------------- about
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.eyebrow, this.title, {this.light = false, this.center = true, this.mono = false});
+  const _SectionTitle(this.eyebrow, this.title, {this.light = false, this.mono = false});
   final String eyebrow;
   final String title;
   final bool light;
-  final bool center;
+  final bool center = true;
   final bool mono; // maroon + white only, no gold
   @override
   Widget build(BuildContext context) {
@@ -629,24 +629,6 @@ class _About extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.of(context).size.width < 900;
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const _SectionTitle('ABOUT US', 'A school community built on care and curiosity', center: false),
-        const SizedBox(height: 22),
-        const Text(
-          'We bring students, parents, teachers and the school office onto one platform, so everyone can see attendance, homework, marks and fees without chasing paper or phone calls.',
-          style: TextStyle(fontSize: 17, height: 1.65, color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 22),
-        TextButton.icon(
-          style: TextButton.styleFrom(padding: EdgeInsets.zero),
-          onPressed: () => _go(_academicsKey),
-          icon: const Icon(Icons.arrow_forward_rounded),
-          label: const Text('EXPLORE ACADEMICS', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5)),
-        ),
-      ],
-    );
     const stats = [
       (1200, '+', 'Students'),
       (80, '+', 'Expert teachers'),
@@ -680,9 +662,7 @@ class _About extends StatelessWidget {
         ),
       ),
     );
-    final top = narrow
-        ? Column(children: [text, const SizedBox(height: 32), poster])
-        : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [Expanded(child: text), const SizedBox(width: 64), SizedBox(width: 380, child: poster)]);
+    final top = Center(child: SizedBox(width: narrow ? double.infinity : 380, child: poster));
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: narrow ? 20 : 80, vertical: 90),
