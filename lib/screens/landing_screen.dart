@@ -88,7 +88,6 @@ class _LandingScreenState extends State<LandingScreen> {
                 const _Ticker(),
                 _About(key: _aboutKey),
                 const _PremiumFeatures(),
-                _RolePortalsSection(),
                 _Academics(key: _academicsKey),
                 _Facilities(key: _facilitiesKey),
                 _Counters(key: _statsKey, visible: _statsSeen),
@@ -1238,8 +1237,11 @@ class _PremiumFeatures extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 48),
-                  // The feature cards were removed on request; this keeps their space blank.
-                  SizedBox(height: narrow ? 240 : 520),
+                  // The Choose Your Portal block sits here, on a light panel.
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: _RolePortalsSection(),
+                  ),
                 ],
               ),
             ),
