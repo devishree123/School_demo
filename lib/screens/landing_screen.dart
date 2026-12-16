@@ -936,17 +936,19 @@ class _About extends StatelessWidget {
         ),
       ),
     );
-    // Two posters side by side; the second sits a little lower.
+    // Both posters are 1600 px tall (800 and 1280 wide), so sharing the row 5:8 makes them
+    // exactly the same height, with the tops and bottoms in line.
     final posters = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Expanded(child: posterOf('assets/images/admission_poster.png', -0.03)),
-        SizedBox(width: narrow ? 14 : 24),
         Expanded(
-          child: Padding(
-            padding: EdgeInsets.only(top: narrow ? 28 : 60),
-            child: posterOf('assets/images/subjects_poster.png', 0.03),
-          ),
+          flex: 5,
+          child: posterOf('assets/images/admission_poster.png', 0),
+        ),
+        SizedBox(width: narrow ? 12 : 24),
+        Expanded(
+          flex: 8,
+          child: posterOf('assets/images/subjects_poster.png', 0),
         ),
       ],
     );
@@ -998,7 +1000,11 @@ class _AboutTrust extends StatelessWidget {
       const SizedBox(width: 8),
       Text(
         label,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+          color: AppColors.textSecondary,
+        ),
       ),
     ],
   );
