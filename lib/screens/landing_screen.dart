@@ -936,28 +936,13 @@ class _About extends StatelessWidget {
         ),
       ),
     );
-    // Both posters are 1600 px tall (800 and 1280 wide), so sharing the row 5:8 makes them
-    // exactly the same height, with the tops and bottoms in line.
-    final posters = Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          flex: 5,
-          child: posterOf('assets/images/admission_poster.png', 0),
-        ),
-        SizedBox(width: narrow ? 12 : 24),
-        Expanded(
-          flex: 8,
-          child: posterOf('assets/images/subjects_poster.png', 0),
-        ),
-      ],
-    );
+    final posters = posterOf('assets/images/subjects_poster.png', 0);
     final top = narrow
         ? Column(children: [posters, const SizedBox(height: 32), text])
         : Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              SizedBox(width: 560, child: posters),
+              SizedBox(width: 380, child: posters),
               const SizedBox(width: 64),
               Expanded(child: text),
             ],
