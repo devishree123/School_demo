@@ -917,8 +917,8 @@ class _About extends StatelessWidget {
         ],
       ),
     );
-    final poster = Transform.rotate(
-      angle: narrow ? 0 : -0.03,
+    Widget posterOf(String asset, double angle) => Transform.rotate(
+      angle: narrow ? 0 : angle,
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
@@ -932,19 +932,30 @@ class _About extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
-          child: Image.asset(
-            'assets/images/admission_poster.png',
-            fit: BoxFit.cover,
-          ),
+          child: Image.asset(asset, fit: BoxFit.cover),
         ),
       ),
     );
+    // Two posters side by side; the second sits a little lower.
+    final posters = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: posterOf('assets/images/admission_poster.png', -0.03)),
+        SizedBox(width: narrow ? 14 : 24),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(top: narrow ? 28 : 60),
+            child: posterOf('assets/images/subjects_poster.png', 0.03),
+          ),
+        ),
+      ],
+    );
     final top = narrow
-        ? Column(children: [poster, const SizedBox(height: 32), text])
+        ? Column(children: [posters, const SizedBox(height: 32), text])
         : Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              SizedBox(width: 380, child: poster),
+              SizedBox(width: 560, child: posters),
               const SizedBox(width: 64),
               Expanded(child: text),
             ],
