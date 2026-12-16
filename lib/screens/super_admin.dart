@@ -8,6 +8,8 @@ import '../theme.dart';
 import 'activity_screen.dart';
 import 'cambridge_screen.dart';
 import 'error_logs_screen.dart';
+import '../services/audit_log.dart';
+import 'owner_tools.dart';
 import 'school_detail.dart';
 import 'school_profile.dart';
 import '../widgets/school_brand_widgets.dart';
@@ -193,6 +195,11 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CambridgeInterestsScreen())),
           ),
           IconButton(
+            tooltip: 'Owner audit log',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AuditLogScreen())),
+          ),
+          IconButton(
             tooltip: 'Activity: all schools',
             icon: const Icon(Icons.timeline),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityScreen())),
@@ -263,7 +270,10 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                                 children: [
                                   Switch(
                                     value: s['active'] != false,
-                                    onChanged: (v) => d.reference.update({'active': v}),
+                                    onChanged: (v) {
+                                      d.reference.update({'active': v});
+                                      AuditLog.record(v ? 'Switched school on' : 'Switched school off', schoolId: d.id, target: name);
+                                    },
                                   ),
                                   const Icon(Icons.chevron_right),
                                 ],

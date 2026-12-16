@@ -989,6 +989,15 @@ async function call(url, body, tok) {
   return json;
 }
 
+// Owner audit log
+t('owner adds an audit entry', 'owner', 'create', 'auditLog/a1', 'ALLOW', { action: 'Edited Asha', schoolId: S, target: 's1', by: 'o@x.com', at: NOW });
+t('owner reads the audit log', 'owner', 'get', 'auditLog/a1', 'ALLOW');
+t('owner cannot edit an audit entry', 'owner', 'update', 'auditLog/a1', 'DENY', { action: 'x', by: 'o', at: NOW });
+t('owner cannot delete an audit entry', 'owner', 'delete', 'auditLog/a1', 'DENY');
+t('admin cannot add an audit entry', 'admin1', 'create', 'auditLog/a2', 'DENY', { action: 'x', by: 'a', at: NOW });
+t('admin cannot read the audit log', 'admin1', 'get', 'auditLog/a1', 'DENY');
+t('student cannot read the audit log', 's1', 'get', 'auditLog/a1', 'DENY');
+
 async function main() {
   const tok = token();
   let failed = 0;

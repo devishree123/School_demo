@@ -101,6 +101,13 @@ service cloud.firestore {
          schoolLoginRole(resource.data.role));
     }
 
+    // Owner audit log: only the owner adds entries and reads them; nobody edits or removes one.
+    match /auditLog/{id} {
+      allow create: if isOwner() && request.resource.data.keys().hasOnly(['action', 'schoolId', 'target', 'by', 'at']) &&
+        request.resource.data.action is string && request.resource.data.action.size() <= 300;
+      allow read: if isOwner();
+    }
+
     // App errors: anyone using the app can report one; only the owner can read or clear them.
     match /errorLogs/{id} {
       allow create: if request.resource.data.keys().hasOnly(['message', 'stack', 'where', 'role', 'schoolId', 'userEmail', 'createdAt']) &&

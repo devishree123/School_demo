@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../theme.dart';
+import '../services/audit_log.dart';
+import '../services/timetable_service.dart';
+import 'owner_tools.dart';
 import 'school_profile.dart';
 
 const _roleApps = <(String role, String title, IconData icon)>[
@@ -49,6 +52,20 @@ class SchoolDetailScreen extends StatelessWidget {
               const SizedBox(height: 4),
               Text('${members.length} total users', style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => SchoolDataScreen(schoolId: schoolId, schoolName: name)),
+                  ),
+                  leading: const CircleAvatar(backgroundColor: AppColors.tealSoft, child: Icon(Icons.storage_outlined, color: AppColors.teal)),
+                  title: const Text('All school data', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Fees, attendance, marks, homework, messages and more'),
+                  trailing: const Icon(Icons.chevron_right),
+                ),
+              ),
+              const SizedBox(height: 10),
               for (final r in _roleApps)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -118,11 +135,14 @@ class RoleAppScreen extends StatelessWidget {
       'name': name.text.trim(),
       if (isStudent) 'className': cls.text.trim(),
       if (isStudent) 'section': sec.text.trim().toUpperCase(),
+      if (isStudent && cls.text.trim().isNotEmpty && sec.text.trim().isNotEmpty)
+        'classId': TimetableService.classIdFor(cls.text.trim(), sec.text.trim()),
     };
     try {
       final id = u['_id'] as String;
       await AuthService.members(schoolId).doc(id).update(changes);
       if (u['hasLogin'] != false) await AuthService.db.collection('users').doc(id).update(changes);
+      await AuditLog.record('Edited ${u['name'] ?? id} (${Roles.label(role)})', schoolId: schoolId, target: id);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AuthService.friendly(e))));
@@ -149,6 +169,7 @@ class RoleAppScreen extends StatelessWidget {
       batch.delete(AuthService.members(schoolId).doc(id));
       if (u['hasLogin'] != false) batch.delete(AuthService.db.collection('users').doc(id));
       await batch.commit();
+      await AuditLog.record('Deleted ${u['name'] ?? id} (${Roles.label(role)})', schoolId: schoolId, target: id);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AuthService.friendly(e))));
@@ -222,8 +243,13 @@ class RoleAppScreen extends StatelessWidget {
                     ].join(' · ')),
                     trailing: PopupMenuButton<String>(
                       tooltip: 'Controls',
-                      onSelected: (v) => v == 'edit' ? _edit(context, u) : _delete(context, u),
+                      onSelected: (v) => switch (v) {
+                        'edit' => _edit(context, u),
+                        'open' => openAsUser(context, schoolId, u),
+                        _ => _delete(context, u),
+                      },
                       itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'open', child: Text('Open their app')),
                         PopupMenuItem(value: 'edit', child: Text('Edit')),
                         PopupMenuItem(value: 'delete', child: Text('Delete')),
                       ],
