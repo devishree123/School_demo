@@ -1066,6 +1066,7 @@ class _AboutStat extends StatelessWidget {
 class _PremiumFeatures extends StatelessWidget {
   const _PremiumFeatures();
 
+  // ignore: unused_field
   static const _big = [
     (
       Icons.auto_awesome_rounded,
@@ -1080,6 +1081,7 @@ class _PremiumFeatures extends StatelessWidget {
       'ALL ROLES',
     ),
   ];
+  // ignore: unused_field
   static const _small = [
     (
       Icons.notifications_active_rounded,
@@ -1147,7 +1149,6 @@ class _PremiumFeatures extends StatelessWidget {
   Widget build(BuildContext context) {
     final w = MediaQuery.of(context).size.width;
     final narrow = w < 900;
-    final cols = narrow ? 1 : (w < 1200 ? 2 : 4);
     return Container(
       width: double.infinity,
       clipBehavior: Clip.hardEdge,
@@ -1237,38 +1238,8 @@ class _PremiumFeatures extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 48),
-                  LayoutBuilder(
-                    builder: (context, c) {
-                      const gap = 20.0;
-                      final bigW = narrow ? c.maxWidth : (c.maxWidth - gap) / 2;
-                      final smallW = (c.maxWidth - gap * (cols - 1)) / cols;
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: gap,
-                        children: [
-                          for (final f in _big)
-                            SizedBox(
-                              width: bigW,
-                              child: _PremiumBig(
-                                icon: f.$1,
-                                title: f.$2,
-                                text: f.$3,
-                                tag: f.$4,
-                              ),
-                            ),
-                          for (final f in _small)
-                            SizedBox(
-                              width: smallW,
-                              child: _PremiumSmall(
-                                icon: f.$1,
-                                title: f.$2,
-                                text: f.$3,
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
+                  // The feature cards were removed on request; this keeps their space blank.
+                  SizedBox(height: narrow ? 240 : 520),
                 ],
               ),
             ),
