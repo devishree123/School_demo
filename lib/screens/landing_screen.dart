@@ -12,7 +12,6 @@ import 'legal_screen.dart';
 import '../legal/school_contact.dart';
 
 final _aboutKey = GlobalKey();
-final _academicsKey = GlobalKey();
 final _facilitiesKey = GlobalKey();
 final _statsKey = GlobalKey();
 final _newsKey = GlobalKey();
@@ -88,7 +87,6 @@ class _LandingScreenState extends State<LandingScreen> {
                 const _Ticker(),
                 _About(key: _aboutKey),
                 const _PremiumFeatures(),
-                _Academics(key: _academicsKey),
                 _Facilities(key: _facilitiesKey),
                 _Counters(key: _statsKey, visible: _statsSeen),
                 _NewsSection(key: _newsKey),
@@ -121,7 +119,6 @@ class _NavBar extends StatelessWidget {
     final wide = MediaQuery.of(context).size.width >= 980;
     final links = <(String, GlobalKey)>[
       ('About', _aboutKey),
-      ('Academics', _academicsKey),
       ('Facilities', _facilitiesKey),
       ('News', _newsKey),
       ('Admission', _admissionKey),
@@ -861,22 +858,6 @@ class _About extends StatelessWidget {
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.teal,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(0, 56),
-                padding: const EdgeInsets.symmetric(horizontal: 26),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
-                ),
-              ),
-              onPressed: () => _go(_academicsKey),
-              child: const Text(
-                'Explore Academics  →',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
             OutlinedButton(
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.teal,
@@ -1928,118 +1909,6 @@ class _PortalCardWidget extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------- academics
-
-class _Academics extends StatelessWidget {
-  const _Academics({super.key});
-  @override
-  Widget build(BuildContext context) {
-    const levels = [
-      (
-        Icons.child_care_rounded,
-        'Primary',
-        'Classes 1–5',
-        'Foundations in language, numbers and curiosity through play and activity.',
-        Color(0xFFFF6B6B),
-      ),
-      (
-        Icons.auto_stories_rounded,
-        'Middle school',
-        'Classes 6–8',
-        'Science, social studies and languages, with projects and labs.',
-        Color(0xFF9B1B3D),
-      ),
-      (
-        Icons.workspace_premium_rounded,
-        'Secondary',
-        'Classes 9–12',
-        'Board preparation, streams and career guidance.',
-        Color(0xFFFFB84D),
-      ),
-    ];
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: MediaQuery.of(context).size.width < 900 ? 20 : 80,
-        vertical: 90,
-      ),
-      color: const Color(0xFFFBEFEF),
-      child: Column(
-        children: [
-          const _SectionTitle('ACADEMICS', 'Our Comprehensive Curriculum'),
-          const SizedBox(height: 48),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
-            child: Wrap(
-              spacing: 24,
-              runSpacing: 24,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final l in levels)
-                  Container(
-                    width: 370,
-                    padding: const EdgeInsets.all(30),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border(top: BorderSide(color: l.$5, width: 4)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: l.$5.withValues(alpha: 0.16),
-                          blurRadius: 30,
-                          offset: const Offset(0, 14),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 60,
-                          height: 60,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: l.$5.withValues(alpha: 0.16),
-                          ),
-                          child: Icon(l.$1, color: l.$5, size: 30),
-                        ),
-                        const SizedBox(height: 18),
-                        Text(
-                          l.$2,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          l.$3,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: l.$5,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          l.$4,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            height: 1.55,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // ---------------------------------------------------------------- counters
 
 class _Counters extends StatelessWidget {
@@ -2493,7 +2362,6 @@ class _FooterSection extends StatelessWidget {
                   ),
                   _col('QUICK LINKS', [
                     ('About', () => _go(_aboutKey)),
-                    ('Academics', () => _go(_academicsKey)),
                     ('News & events', () => _go(_newsKey)),
                     ('Admission', () => _go(_admissionKey)),
                   ]),
