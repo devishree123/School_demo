@@ -638,12 +638,42 @@ class _About extends StatelessWidget {
           'We bring students, parents, teachers and the school office onto one platform, so everyone can see attendance, homework, marks and fees without chasing paper or phone calls.',
           style: TextStyle(fontSize: 17, height: 1.65, color: AppColors.textSecondary),
         ),
+        const SizedBox(height: 26),
+        Wrap(
+          spacing: 14,
+          runSpacing: 12,
+          children: [
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.teal,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+              ),
+              onPressed: () => _go(_academicsKey),
+              child: const Text('Explore Academics  →', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.teal,
+                side: const BorderSide(color: AppColors.teal, width: 1.4),
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+              ),
+              onPressed: () => _go(_admissionKey),
+              child: const Text('Apply for Admission', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
         const SizedBox(height: 22),
-        TextButton.icon(
-          style: TextButton.styleFrom(padding: EdgeInsets.zero),
-          onPressed: () => _go(_academicsKey),
-          icon: const Icon(Icons.arrow_forward_rounded),
-          label: const Text('EXPLORE ACADEMICS', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+        const Wrap(
+          spacing: 18,
+          runSpacing: 8,
+          children: [
+            _AboutTrust('CBSE Affiliated'),
+            _AboutTrust('ISO Certified'),
+            _AboutTrust('Rated 4.9/5 by Parents'),
+          ],
         ),
       ],
     );
@@ -703,6 +733,20 @@ class _About extends StatelessWidget {
       ),
     );
   }
+}
+
+class _AboutTrust extends StatelessWidget {
+  const _AboutTrust(this.label);
+  final String label;
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 6, height: 6, decoration: const BoxDecoration(color: AppColors.teal, shape: BoxShape.circle)),
+          const SizedBox(width: 8),
+          Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        ],
+      );
 }
 
 /// Number that counts up when it first appears.
