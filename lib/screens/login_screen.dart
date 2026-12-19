@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
@@ -90,7 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // Parents and teachers confirm a one-time code sent to their mobile number.
       final phone = AuthService.otpPhone(user, p.role);
       if (phone != null) {
-        final ok = await _confirmOtp(user, phone);
+        final ok = await _confirmOtp(phone);
         if (!ok) {
           await AuthService.signOut();
           throw 'The one-time code was not confirmed. Please sign in again.';
@@ -110,12 +109,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   /// Asks for the one-time code sent to [phone]. True once the code is right.
-  Future<bool> _confirmOtp(User user, String phone) async {
-    var sent = await AuthService.sendOtp(user, phone);
-    if (!mounted) return false;
+  Future<bool> _confirmOtp(String phone) async {
     final code = TextEditingController();
     String? error;
-    bool busy = false;
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -126,61 +122,29 @@ class _LoginScreenState extends State<LoginScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('A 6-digit code was sent to ${phone.replaceRange(3, 8, 'XXXXX')}.'),
+              Text('Enter the 4-digit OTP for mobile ${phone.replaceRange(0, 6, 'XXXXXX')}.'),
               const SizedBox(height: 12),
               TextField(
                 controller: code,
                 autofocus: true,
                 keyboardType: TextInputType.number,
-                maxLength: 6,
+                maxLength: 4,
                 decoration: const InputDecoration(labelText: 'OTP', counterText: ''),
-                onSubmitted: (_) => FocusScope.of(ctx).nextFocus(),
+                
               ),
               if (error != null) Text(error!, style: const TextStyle(color: AppColors.danger)),
             ],
           ),
           actions: [
-            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      setD(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        sent = await AuthService.sendOtp(user, phone);
-                        setD(() => error = 'A new code was sent.');
-                      } catch (e) {
-                        setD(() => error = AuthService.friendly(e));
-                      }
-                      setD(() => busy = false);
-                    },
-              child: const Text('Resend'),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             FilledButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (code.text.trim().length != 6) {
-                        setD(() => error = 'Enter the 6-digit code.');
-                        return;
-                      }
-                      setD(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        await sent.confirm(code.text.trim());
-                        if (ctx.mounted) Navigator.pop(ctx, true);
-                      } catch (e) {
-                        setD(() {
-                          busy = false;
-                          error = AuthService.friendly(e);
-                        });
-                      }
-                    },
+              onPressed: () {
+                if (code.text.trim() != AuthService.demoOtpCode) {
+                  setD(() => error = 'That code is wrong. Enter the 4-digit code.');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
               child: const Text('Verify'),
             ),
           ],

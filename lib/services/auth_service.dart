@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'school_brand.dart';
 
@@ -137,24 +136,20 @@ class AuthService {
   static String shownId(String email) =>
       isLoginId(email) ? email.replaceAll(_idDomain, '').replaceAll(_teacherDomain, '').replaceAll(_parentDomain, '') : email;
 
-  /// Parents and teachers who sign in with a mobile number must also confirm a one-time code (OTP).
-  /// Switch this off to go back to password only. The code is checked by Firebase Phone sign-in; for the
-  /// demo, numbers listed as test numbers in the Firebase console take a fixed code and send no SMS.
-  /// Web only for now.
-  static const otpEnabled = true;
+  /// DEMO-MODE OTP. After the password, the demo numbers below must enter a 4-digit code.
+  /// No SMS is sent: the code is fixed. Real SMS needs a Cloud Function (Blaze plan) and an SMS service;
+  /// when that exists, replace [otpCodeFor] / the check in the login screen with a call to it.
+  /// Numbers that are not listed here sign in with the password only.
+  static bool otpEnabled = true;
+  static const demoOtpCode = '1234';
+  static const demoOtpNumbers = {'8667066792', '9677066639', '9629613713', '7845186302'};
 
-  /// The "+91…" phone number to send the OTP to, or null when this login needs no OTP.
+  /// The mobile number that must confirm an OTP for this sign-in, or null when none is needed.
   static String? otpPhone(User u, String role) {
-    if (!otpEnabled || !kIsWeb) return null;
+    if (!otpEnabled) return null;
     if (role != Roles.parent && role != Roles.teacher) return null;
-    final id = shownId(u.email ?? '');
-    return isMobile(id) ? '+91${mobileDigits(id)}' : null;
-  }
-
-  /// Sends the OTP. The phone is linked to the signed-in account, so a re-send first removes an older link.
-  static Future<ConfirmationResult> sendOtp(User u, String phone) async {
-    if (u.providerData.any((p) => p.providerId == 'phone')) await u.unlink('phone');
-    return u.linkWithPhoneNumber(phone);
+    final id = mobileDigits(shownId(u.email ?? ''));
+    return demoOtpNumbers.contains(id) ? id : null;
   }
 
   static Future<void> signIn(String email, String password) =>
