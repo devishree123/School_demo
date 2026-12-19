@@ -57,27 +57,25 @@ class BulkImport {
             ('className', 'Class', true, ['grade', 'standard', 'std']),
             ('section', 'Section', true, ['sec', 'division', 'div']),
             ('parentName', "Parent's name", true, ['parent name', 'father name', 'mother name', 'guardian name']),
-            ('parentEmail', "Parent's email", true, ['parent email', 'guardian email']),
+            ('parentEmail', "Parent's mobile number", true, ['parent mobile', 'parent phone', 'parent email', 'guardian email', "parent's email"]),
             ('pin', 'PIN', false, ['student pin', 'pin (4 to 8 digits)']),
             ('age', 'Age', false, []),
             ('bloodGroup', 'Blood group', false, ['blood']),
           ],
         Roles.teacher => const [
             ('name', 'Full name', true, ['name']),
-            ('email', 'Email', true, ['email id', 'email address', 'mail']),
+            ('email', 'Mobile number', true, ['mobile', 'phone', 'phone number', 'email', 'email id', 'email address', 'mail']),
             ('className', 'Class', true, ['grade', 'standard', 'std']),
             ('section', 'Section', true, ['sec', 'division', 'div']),
             ('subject', 'Subject', true, ['subject taught']),
             ('classTeacher', 'Class teacher', false, ['class teacher (yes/no)', 'in charge', 'incharge']),
-            ('password', 'Temporary password', false, ['password']),
-          ],
+                      ],
         _ => const [
             ('name', 'Full name', true, ['name']),
-            ('email', 'Email', true, ['email id', 'email address', 'mail']),
+            ('email', 'Mobile number', true, ['mobile', 'phone', 'phone number', 'email', 'email id', 'email address', 'mail']),
             ('childName', "Child's full name", true, ['child name', "child's name", 'student name', 'child']),
             ('childRoll', "Child's roll number", true, ['child roll', 'child roll no', "child's roll no", "child's roll", 'student roll number', 'roll number']),
-            ('password', 'Temporary password', false, ['password']),
-          ],
+                      ],
       };
 
   static const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
@@ -210,7 +208,7 @@ class BulkImport {
       if (role == Roles.student) {
         f['section'] = (f['section'] ?? '').toUpperCase();
         f['bloodGroup'] = (f['bloodGroup'] ?? '').toUpperCase().replaceAll(' ', '').replaceAll('VE', '');
-        f['parentEmail'] = (f['parentEmail'] ?? '').toLowerCase();
+        f['parentEmail'] = AuthService.contactEmail(Roles.parent, f['parentEmail'] ?? '');
         if ((f['pin'] ?? '').isEmpty) {
           f['pin'] = (100000 + rnd.nextInt(900000)).toString();
           generated = true;
@@ -228,13 +226,11 @@ class BulkImport {
         if (error == null && !RegExp(r'^\d{4,8}$').hasMatch(f['pin']!)) error = 'PIN must be 4 to 8 digits.';
         if (error == null) f['email'] = AuthService.studentEmail(f['name']!, f['rollNo']!);
       } else {
-        f['email'] = (f['email'] ?? '').toLowerCase();
-        if ((f['password'] ?? '').isEmpty) {
-          f['password'] = tempPassword(rnd);
-          generated = true;
-        }
-        if (error == null && !_isEmail(f['email']!)) error = 'Email is not valid.';
-        if (error == null && f['password']!.length < 6) error = 'Temporary password must be 6 or more characters.';
+        // Parents and teachers sign in with their mobile number as both username and password.
+        final mobile = f['email'] ?? '';
+        if (error == null && !AuthService.isMobile(mobile)) error = 'Mobile number must be 10 digits.';
+        f['password'] = AuthService.mobileDigits(mobile);
+        f['email'] = AuthService.mobileEmail(role, mobile);
         if (role == Roles.teacher) {
           f['section'] = (f['section'] ?? '').toUpperCase();
           final inCharge = (f['classTeacher'] ?? '').toLowerCase();
@@ -283,7 +279,7 @@ class BulkImport {
         final key = f['email']!;
         final first = seen[key];
         if (first != null) {
-          error = role == Roles.student ? 'Same full name and roll number as row $first.' : 'Same email as row $first.';
+          error = role == Roles.student ? 'Same full name and roll number as row $first.' : 'Same mobile number as row $first.';
         } else {
           seen[key] = i + 1;
         }
@@ -294,8 +290,6 @@ class BulkImport {
     }
     return out;
   }
-
-  static bool _isEmail(String e) => RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e);
 
   /// An 8-character password without look-alike letters (no 0/O, 1/l/I).
   static String tempPassword(Random rnd) {
@@ -321,26 +315,24 @@ class BulkImport {
           ('Class *', 'Class 8', 'Write it the same way as on the Classes page. A class that does not exist yet is created.'),
           ('Section *', 'B', ''),
           ("Parent's name *", 'Ravi Kumar', ''),
-          ("Parent's email *", 'ravi@example.com', 'Links the parent to this child. Add the parent in the Parents App folder with this same email.'),
+          ("Parent's mobile number *", '9876543210', 'Links the parent to this child. The parent signs in with this number as username and password.'),
           ('PIN', '', '4 to 8 digits. Leave blank and the app makes one; you download them after the import.'),
           ('Age', '13', 'Optional.'),
           ('Blood group', 'O+', 'Optional. One of A+ A- B+ B- AB+ AB- O+ O-.'),
         ],
       Roles.teacher => const [
           ('Full name *', 'Meena Iyer', ''),
-          ('Email *', 'meena@example.com', 'They sign in with this email.'),
+          ('Mobile number *', '9876543210', '10 digits. It is both their username and their password.'),
           ('Class *', 'Class 8', 'The class must already exist (add its students first, or create it under Classes & teachers).'),
           ('Section *', 'B', ''),
           ('Subject *', 'Maths', 'One teacher per subject in a class. A teacher with more classes gets them under Classes & teachers.'),
           ('Class teacher', 'Yes', 'Optional. Yes makes them the in-charge of this class.'),
-          ('Temporary password', '', '6 or more characters. Leave blank and the app makes one; you download them after the import.'),
         ],
       _ => const [
           ('Full name *', 'Ravi Kumar', ''),
-          ('Email *', 'ravi@example.com', 'They sign in with this email. It should match the parent email on the child.'),
+          ('Mobile number *', '9876543210', '10 digits. It is both their username and their password. It should match the parent mobile number on the child.'),
           ("Child's full name *", 'Asha Kumar', 'The student must already be added.'),
           ("Child's roll number *", '12', ''),
-          ('Temporary password', '', '6 or more characters. Leave blank and the app makes one; you download them after the import.'),
         ],
     };
     book.appendRow(help, [
@@ -380,11 +372,11 @@ class BulkImport {
       }
     } else {
       book.appendRow(sheet, [
-        for (final h in ['Full name', 'Email', 'Temporary password']) xl.TextCellValue(h),
+        for (final h in ['Full name', 'Username (mobile number)', 'Password']) xl.TextCellValue(h),
       ]);
       for (final r in added) {
         book.appendRow(sheet, [
-          for (final v in [r.name, r.fields['email']!, r.fields['password']!]) xl.TextCellValue(v),
+          for (final v in [r.name, AuthService.shownId(r.fields['email']!), r.fields['password']!]) xl.TextCellValue(v),
         ]);
       }
     }

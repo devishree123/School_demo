@@ -1193,7 +1193,7 @@ class _ProfilePageState extends State<_ProfilePage> {
                     if (v('age').isNotEmpty) _InfoRow('Age', v('age')),
                     if (v('bloodGroup').isNotEmpty) _InfoRow('Blood group', v('bloodGroup')),
                     if (v('parentName').isNotEmpty) _InfoRow('Parent', v('parentName')),
-                    if (v('parentEmail').isNotEmpty) _InfoRow('Parent email', v('parentEmail')),
+                    if (v('parentEmail').isNotEmpty) _InfoRow('Parent mobile', AuthService.shownId(v('parentEmail'))),
                   ],
                 ),
               ),

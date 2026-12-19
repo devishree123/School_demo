@@ -46,6 +46,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool get _byRoll => widget.role == Roles.student;
 
+  /// Parents and teachers sign in with their mobile number as both username and password.
+  bool get _byMobile => widget.role == Roles.parent || widget.role == Roles.teacher;
+
   Future<void> _signIn() async {
     if (_byRoll) {
       if (_name.text.trim().isEmpty ||
@@ -55,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
     } else if (_email.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'Enter your email and password.');
+      setState(() => _error = _byMobile ? 'Enter your mobile number and password.' : 'Enter your email and password.');
       return;
     }
     setState(() {
@@ -67,7 +70,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (_byRoll) {
         await AuthService.signInStudent(_name.text, _roll.text, _pin.text);
       } else {
-        await AuthService.signIn(_email.text, _password.text);
+        await AuthService.signIn(AuthService.contactEmail(widget.role, _email.text), _password.text);
       }
       final user = AuthService.user!;
       final p = await AuthService.loadProfile(user);
@@ -99,14 +102,14 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _forgot() async {
     if (_email.text.trim().isEmpty) {
       setState(() {
-        _error = 'Type your email above first, then tap Forgot password.';
+        _error = _byMobile ? 'Type your mobile number above first, then tap Forgot password.' : 'Type your email above first, then tap Forgot password.';
         _info = null;
       });
       return;
     }
     if (!_email.text.contains('@')) {
       setState(() {
-        _error = 'Login IDs have no reset email. Ask your school admin for a new password.';
+        _error = 'Mobile logins have no reset email. Ask your school admin to reset your login.';
         _info = null;
       });
       return;
@@ -221,11 +224,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             ] else ...[
                               TextField(
                                 controller: _email,
-                                keyboardType: TextInputType.emailAddress,
+                                keyboardType: _byMobile ? TextInputType.phone : TextInputType.emailAddress,
                                 autofillHints: const [AutofillHints.username],
-                                decoration: const InputDecoration(
-                                  labelText: 'Email',
-                                  prefixIcon: Icon(Icons.mail_outline),
+                                decoration: InputDecoration(
+                                  labelText: _byMobile ? 'Mobile number' : 'Email',
+                                  prefixIcon: Icon(_byMobile ? Icons.phone_outlined : Icons.mail_outline),
                                 ),
                               ),
                               const SizedBox(height: 12),

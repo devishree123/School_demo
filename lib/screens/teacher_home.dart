@@ -2776,7 +2776,7 @@ class _ClassListPageState extends State<_ClassListPage> {
                   row('Age', v('age') == 'null' ? '' : v('age')),
                   row('Blood group', v('bloodGroup')),
                   row('Parent', v('parentName')),
-                  row('Parent email', v('parentEmail')),
+                  row('Parent mobile', AuthService.shownId(v('parentEmail'))),
                   row('Parent app', v('parentUid').isEmpty ? 'Not linked yet' : 'Linked'),
                 ],
                 if (month != null)

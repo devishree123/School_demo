@@ -63,8 +63,8 @@ class Onboarding {
     if (className.trim().isEmpty) return 'Class is empty (for example Class 8).';
     if (section.trim().isEmpty) return 'Section is empty (for example B).';
     if (parentName.trim().isEmpty) return "Parent's name is empty.";
-    if (parentEmail.trim().isEmpty) return "Parent's email is empty. It links the parent to this child.";
-    if (!isEmail(parentEmail)) return "Parent's email is not valid.";
+    if (parentEmail.trim().isEmpty) return "Parent's mobile number is empty. It links the parent to this child.";
+    if (!isEmail(parentEmail) && !AuthService.isMobile(parentEmail)) return "Parent's mobile number must be 10 digits.";
     final a = age.trim();
     if (a.isNotEmpty && (int.tryParse(a) == null || int.parse(a) < 2 || int.parse(a) > 25)) {
       return 'Age must be a number between 2 and 25.';

@@ -582,7 +582,7 @@ class _PeoplePageState extends State<_PeoplePage> {
     final age = TextEditingController(text: '${m['age'] ?? ''}');
     String? blood = _bloodGroups.contains(m['bloodGroup']) ? '${m['bloodGroup']}' : null;
     final parentName = TextEditingController(text: '${m['parentName'] ?? ''}');
-    final parentEmail = TextEditingController(text: '${m['parentEmail'] ?? ''}');
+    final parentEmail = TextEditingController(text: AuthService.shownId('${m['parentEmail'] ?? ''}'));
     String? error;
     bool busy = false;
     await showDialog<void>(
@@ -817,8 +817,8 @@ class _PeoplePageState extends State<_PeoplePage> {
         TextField(controller: parentName, decoration: const InputDecoration(labelText: "Parent's name *")),
         TextField(
           controller: parentEmail,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: "Parent's email *"),
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: "Parent's mobile number *"),
         ),
       ];
 
@@ -826,7 +826,7 @@ class _PeoplePageState extends State<_PeoplePage> {
         'age': int.tryParse(age.trim()),
         'bloodGroup': blood ?? '',
         'parentName': parentName.trim(),
-        'parentEmail': parentEmail.trim().toLowerCase(),
+        'parentEmail': AuthService.contactEmail(Roles.parent, parentEmail),
       };
 
   void _info(String title, String text) => showDialog<void>(
@@ -862,7 +862,6 @@ class _PeoplePageState extends State<_PeoplePage> {
 
     final name = TextEditingController();
     final email = TextEditingController();
-    final password = TextEditingController();
     final roll = TextEditingController();
     final pin = TextEditingController();
     final className = TextEditingController();
@@ -901,10 +900,8 @@ class _PeoplePageState extends State<_PeoplePage> {
               );
               if (problem == null && !RegExp(r'^\d{4,8}$').hasMatch(pin.text.trim())) problem = 'Fill a PIN of 4 to 8 digits.';
             } else {
-              if (!Onboarding.isEmail(email.text)) {
-                problem = 'Fill a valid email.';
-              } else if (password.text.length < 6) {
-                problem = 'The password must be 6 or more characters.';
+              if (!AuthService.isMobile(email.text)) {
+                problem = 'Fill a 10-digit mobile number.';
               } else if (isTeacher) {
                 problem = Onboarding.teacherSlotProblem(ctx.classes.where((c) => c.id == classId).firstOrNull, subject.text);
               } else if (isParent) {
@@ -920,8 +917,9 @@ class _PeoplePageState extends State<_PeoplePage> {
               error = null;
             });
             try {
-              String loginEmail = email.text.trim();
-              String loginPassword = password.text;
+              // Parents and teachers sign in with their mobile number as both username and password.
+              String loginEmail = AuthService.mobileEmail(role, email.text);
+              String loginPassword = AuthService.mobileDigits(email.text);
               if (isStudent) {
                 loginEmail = AuthService.studentEmail(name.text, roll.text);
                 loginPassword = AuthService.studentPassword(pin.text);
@@ -951,7 +949,7 @@ class _PeoplePageState extends State<_PeoplePage> {
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                   content: Text(isStudent
                       ? '${name.text.trim()} added. They sign in with Full name "${name.text.trim()}", Roll number "${roll.text.trim()}" and the PIN you set.'
-                      : '${Roles.label(role)} added. Give $loginEmail the temporary password to sign in.'),
+                      : '${Roles.label(role)} added. They sign in with mobile number ${AuthService.mobileDigits(email.text)} as both username and password.'),
                   duration: const Duration(seconds: 12),
                 ));
               }
@@ -979,12 +977,11 @@ class _PeoplePageState extends State<_PeoplePage> {
                     if (!isStudent) ...[
                       TextField(
                         controller: email,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(labelText: 'Email *'),
-                      ),
-                      TextField(
-                        controller: password,
-                        decoration: const InputDecoration(labelText: 'Temporary password * (6 or more characters)'),
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Mobile number *',
+                          helperText: 'Username and password are both this number',
+                        ),
                       ),
                     ],
                     if (isTeacher) ...[

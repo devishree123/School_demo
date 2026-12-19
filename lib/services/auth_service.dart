@@ -109,8 +109,32 @@ class AuthService {
   static Future<String> schoolCode(String schoolId) async =>
       '${(await db.collection('schools').doc(schoolId).get()).data()?['code'] ?? ''}';
 
-  static bool isLoginId(String email) => email.endsWith(_idDomain);
-  static String shownId(String email) => isLoginId(email) ? email.replaceAll(_idDomain, '') : email;
+  static const _teacherDomain = '@teachers.schoolplatform.app';
+  static const _parentDomain = '@parents.schoolplatform.app';
+
+  /// A mobile number with spaces, dashes and a +91 / 91 / 0 prefix removed. Not checked yet.
+  static String mobileDigits(String s) {
+    var d = s.replaceAll(RegExp(r'[\s\-()+]'), '');
+    if (d.length == 12 && d.startsWith('91')) d = d.substring(2);
+    if (d.length == 11 && d.startsWith('0')) d = d.substring(1);
+    return d;
+  }
+
+  /// True for a 10-digit Indian mobile number.
+  static bool isMobile(String s) => RegExp(r'^[6-9]\d{9}$').hasMatch(mobileDigits(s));
+
+  /// Parents and teachers sign in with their mobile number as both username and password.
+  /// Behind the scenes the number becomes an internal email, so no real email is needed.
+  static String mobileEmail(String role, String mobile) =>
+      '${mobileDigits(mobile)}${role == Roles.teacher ? _teacherDomain : _parentDomain}';
+
+  /// The login email for what was typed: a mobile number becomes the internal email, a real email stays as it is.
+  static String contactEmail(String role, String input) =>
+      isMobile(input) ? mobileEmail(role, input) : input.trim().toLowerCase();
+
+  static bool isLoginId(String email) => email.endsWith(_idDomain) || email.endsWith(_teacherDomain) || email.endsWith(_parentDomain);
+  static String shownId(String email) =>
+      isLoginId(email) ? email.replaceAll(_idDomain, '').replaceAll(_teacherDomain, '').replaceAll(_parentDomain, '') : email;
 
   static Future<void> signIn(String email, String password) =>
       _auth.signInWithEmailAndPassword(email: loginEmail(email), password: password);
