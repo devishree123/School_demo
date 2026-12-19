@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
@@ -86,6 +87,15 @@ class _LoginScreenState extends State<LoginScreen> {
         await AuthService.signOut();
         throw 'This login is a ${Roles.label(p.role)} login, not ${Roles.label(widget.role)}. Go back and choose ${Roles.label(p.role)}.';
       }
+      // Parents and teachers confirm a one-time code sent to their mobile number.
+      final phone = AuthService.otpPhone(user, p.role);
+      if (phone != null) {
+        final ok = await _confirmOtp(user, phone);
+        if (!ok) {
+          await AuthService.signOut();
+          throw 'The one-time code was not confirmed. Please sign in again.';
+        }
+      }
       if (mounted) Navigator.of(context).pop();
     } on SchoolSuspended catch (e) {
       await AuthService.signOut();
@@ -97,6 +107,88 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Asks for the one-time code sent to [phone]. True once the code is right.
+  Future<bool> _confirmOtp(User user, String phone) async {
+    var sent = await AuthService.sendOtp(user, phone);
+    if (!mounted) return false;
+    final code = TextEditingController();
+    String? error;
+    bool busy = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Enter the OTP'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('A 6-digit code was sent to ${phone.replaceRange(3, 8, 'XXXXX')}.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: code,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: const InputDecoration(labelText: 'OTP', counterText: ''),
+                onSubmitted: (_) => FocusScope.of(ctx).nextFocus(),
+              ),
+              if (error != null) Text(error!, style: const TextStyle(color: AppColors.danger)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setD(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        sent = await AuthService.sendOtp(user, phone);
+                        setD(() => error = 'A new code was sent.');
+                      } catch (e) {
+                        setD(() => error = AuthService.friendly(e));
+                      }
+                      setD(() => busy = false);
+                    },
+              child: const Text('Resend'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (code.text.trim().length != 6) {
+                        setD(() => error = 'Enter the 6-digit code.');
+                        return;
+                      }
+                      setD(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        await sent.confirm(code.text.trim());
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setD(() {
+                          busy = false;
+                          error = AuthService.friendly(e);
+                        });
+                      }
+                    },
+              child: const Text('Verify'),
+            ),
+          ],
+        ),
+      ),
+    );
+    code.dispose();
+    return ok ?? false;
   }
 
   Future<void> _forgot() async {

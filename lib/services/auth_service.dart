@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'school_brand.dart';
 
@@ -136,6 +137,26 @@ class AuthService {
   static String shownId(String email) =>
       isLoginId(email) ? email.replaceAll(_idDomain, '').replaceAll(_teacherDomain, '').replaceAll(_parentDomain, '') : email;
 
+  /// Parents and teachers who sign in with a mobile number must also confirm a one-time code (OTP).
+  /// Switch this off to go back to password only. The code is checked by Firebase Phone sign-in; for the
+  /// demo, numbers listed as test numbers in the Firebase console take a fixed code and send no SMS.
+  /// Web only for now.
+  static const otpEnabled = true;
+
+  /// The "+91…" phone number to send the OTP to, or null when this login needs no OTP.
+  static String? otpPhone(User u, String role) {
+    if (!otpEnabled || !kIsWeb) return null;
+    if (role != Roles.parent && role != Roles.teacher) return null;
+    final id = shownId(u.email ?? '');
+    return isMobile(id) ? '+91${mobileDigits(id)}' : null;
+  }
+
+  /// Sends the OTP. The phone is linked to the signed-in account, so a re-send first removes an older link.
+  static Future<ConfirmationResult> sendOtp(User u, String phone) async {
+    if (u.providerData.any((p) => p.providerId == 'phone')) await u.unlink('phone');
+    return u.linkWithPhoneNumber(phone);
+  }
+
   static Future<void> signIn(String email, String password) =>
       _auth.signInWithEmailAndPassword(email: loginEmail(email), password: password);
 
@@ -207,6 +228,14 @@ class AuthService {
           return 'That email already has a login.';
         case 'weak-password':
           return 'The password must be at least 6 characters.';
+        case 'invalid-verification-code':
+          return 'That code is wrong. Check it and try again.';
+        case 'code-expired':
+        case 'session-expired':
+          return 'That code has expired. Ask for a new one.';
+        case 'captcha-check-failed':
+        case 'missing-client-identifier':
+          return 'Could not verify this browser. Refresh the page and try again.';
         case 'network-request-failed':
           return 'No internet connection.';
         case 'configuration-not-found':
