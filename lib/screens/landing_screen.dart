@@ -1626,7 +1626,6 @@ class _RolePortalsSectionState extends State<_RolePortalsSection> {
       _RoleCard(
         role: Roles.parent,
         title: 'Parent',
-        hindi: 'अभिभावक',
         icon: Icons.family_restroom_rounded,
         color: const Color(0xFFFF6B6B),
         features: ['Attendance', 'Homework', 'Fees', 'Report Card'],
@@ -1634,7 +1633,6 @@ class _RolePortalsSectionState extends State<_RolePortalsSection> {
       _RoleCard(
         role: Roles.student,
         title: 'Student',
-        hindi: 'विद्यार्थी',
         icon: Icons.school_rounded,
         color: const Color(0xFF4ECDC4),
         features: ['Classroom', 'Tests', 'Results', 'Timetable'],
@@ -1642,7 +1640,6 @@ class _RolePortalsSectionState extends State<_RolePortalsSection> {
       _RoleCard(
         role: Roles.teacher,
         title: 'Teacher',
-        hindi: 'शिक्षक',
         icon: Icons.co_present_rounded,
         color: const Color(0xFF95E1D3),
         features: ['Attendance', 'Marks', 'Messages', 'Assignments'],
@@ -1650,7 +1647,6 @@ class _RolePortalsSectionState extends State<_RolePortalsSection> {
       _RoleCard(
         role: Roles.schoolAdmin,
         title: 'Admin',
-        hindi: 'प्रशासक',
         icon: Icons.badge_rounded,
         color: const Color(0xFFFFA07A),
         features: ['Staff', 'Leave', 'Payroll', 'Reports'],
@@ -1762,7 +1758,6 @@ class _RolePortalsSectionState extends State<_RolePortalsSection> {
 class _RoleCard {
   final String role;
   final String title;
-  final String hindi;
   final IconData icon;
   final Color color;
   final List<String> features;
@@ -1770,7 +1765,6 @@ class _RoleCard {
   _RoleCard({
     required this.role,
     required this.title,
-    required this.hindi,
     required this.icon,
     required this.color,
     required this.features,
@@ -1890,8 +1884,6 @@ class _PortalCardWidget extends StatelessWidget {
                     ),
                   ),
 
-                  // Hindi text
-                  Text(roleCard.hindi, style: AppTypography.hindi),
                   const SizedBox(height: 16),
 
                   // Features list

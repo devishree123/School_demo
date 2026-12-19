@@ -222,11 +222,11 @@ class RoleSelectScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final roles = <_Role>[
-      _Role(Roles.parent, 'Parent', 'Attendance, homework, fees in ₹, report card', Icons.family_restroom, _saffron, hindi: 'अभिभावक'),
-      _Role(Roles.student, 'Student', 'Classroom, tests, reviews, timetable', Icons.school, _deepBlue, hindi: 'विद्यार्थी'),
-      _Role(Roles.teacher, 'Teacher', 'Attendance, homework, marks, messages', Icons.co_present, _indiaGreen, hindi: 'शिक्षक'),
-      _Role(Roles.driver, 'Bus driver', 'Start and end the bus trip, share live location', Icons.directions_bus, const Color(0xFF6A4C00), hindi: 'चालक'),
-      _Role(Roles.schoolAdmin, 'School admin', 'Staff, leave, payroll, reviews', Icons.badge, const Color(0xFF8E2424), hindi: 'प्रशासक'),
+      _Role(Roles.parent, 'Parent', 'Attendance, homework, fees in ₹, report card', Icons.family_restroom, _saffron),
+      _Role(Roles.student, 'Student', 'Classroom, tests, reviews, timetable', Icons.school, _deepBlue),
+      _Role(Roles.teacher, 'Teacher', 'Attendance, homework, marks, messages', Icons.co_present, _indiaGreen),
+      _Role(Roles.driver, 'Bus driver', 'Start and end the bus trip, share live location', Icons.directions_bus, const Color(0xFF6A4C00)),
+      _Role(Roles.schoolAdmin, 'School admin', 'Staff, leave, payroll, reviews', Icons.badge, const Color(0xFF8E2424)),
     ];
 
     return Scaffold(
@@ -425,8 +425,7 @@ class _Feature extends StatelessWidget {
 }
 
 class _Role {
-  _Role(this.key, this.title, this.subtitle, this.icon, this.color, {this.hindi});
-  final String? hindi;
+  _Role(this.key, this.title, this.subtitle, this.icon, this.color);
   final String key;
   final String title;
   final String subtitle;
@@ -463,7 +462,6 @@ class _RoleTile extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(role.title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: AppColors.navy)),
-          if (role.hindi != null) Text(role.hindi!, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: role.color)),
           const SizedBox(height: 6),
           Text(role.subtitle, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
         ],
